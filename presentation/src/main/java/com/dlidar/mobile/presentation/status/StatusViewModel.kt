@@ -12,12 +12,15 @@ import com.dlidar.mobile.domain.usecase.DismissWarning
 import com.dlidar.mobile.domain.usecase.ObserveScanner
 import com.dlidar.mobile.domain.usecase.ReadScannerWifi
 import com.dlidar.mobile.domain.usecase.RefreshStatus
+import com.dlidar.mobile.domain.usecase.ShutDownScanner
 import com.dlidar.mobile.domain.usecase.StartRecording
 import com.dlidar.mobile.domain.usecase.StopRecording
 import com.dlidar.mobile.presentation.status.StatusUiState.CommandFailure
 import com.dlidar.mobile.presentation.status.StatusUiState.RecordingCommand
+import com.dlidar.mobile.presentation.status.StatusUiState.Shutdown
 import com.dlidar.mobile.presentation.status.StatusUiState.WifiRead
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +45,7 @@ class StatusViewModel(
     private val startRecording: StartRecording,
     private val stopRecording: StopRecording,
     private val readScannerWifi: ReadScannerWifi,
+    private val shutDownScanner: ShutDownScanner,
 ) : ViewModel() {
 
     private val refreshError = MutableStateFlow<DomainError?>(null)
@@ -52,19 +56,35 @@ class StatusViewModel(
     private var wifiRead: Job? = null
     /** Counts connection changes, so a command's failure from an older connection is dropped. */
     @Volatile private var connectionEpoch = 0
+    private val shutdown = MutableStateFlow<Shutdown?>(null)
+    private val shutdownNotConfirmed = MutableStateFlow(false)
+    /** The countdown and the request after it. */
+    private var shutdownJob: Job? = null
 
-    val state: StateFlow<StatusUiState> = combine(observeScanner(), refreshError, sending, commandFailure, wifi) { snapshot, error, busy, failure, wifiRead ->
-        StatusUiState.from(snapshot, error, busy, failure, wifiRead)
+    val state: StateFlow<StatusUiState> = combine(
+        observeScanner(),
+        refreshError,
+        combine(sending, commandFailure, ::Pair),
+        wifi,
+        combine(shutdown, shutdownNotConfirmed, ::Pair),
+    ) { snapshot, error, (busy, failure), wifiRead, (shutdownStep, notConfirmed) ->
+        StatusUiState.from(snapshot, error, busy, failure, wifiRead, shutdownStep, notConfirmed)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, StatusUiState.from(observeScanner().value))
 
     init {
         // A failed refresh says nothing about a new connection.
         observeScanner().map { it.connection }.distinctUntilChanged().drop(1)
-            .onEach {
+            .onEach { connection ->
                 connectionEpoch++
                 refreshError.value = null
                 commandFailure.value = null
+                // Not on every change: a link lost before the answer is itself the failure.
+                if (connection == ConnectionState.Connected) shutdownNotConfirmed.value = false
             }
+            .launchIn(viewModelScope)
+        // A countdown ends without sending when the link goes.
+        observeScanner().map { StatusUiState.from(it).canShutDown }.distinctUntilChanged()
+            .onEach { possible -> if (!possible) cancelCountdown() }
             .launchIn(viewModelScope)
         // A failed start or stop is old news once the recording state moves (busy, then idle).
         observeScanner().map { it.status?.state }.distinctUntilChanged().drop(1)
@@ -84,11 +104,50 @@ class StatusViewModel(
                 if (state.value.showWifiSetup) readWifi()
             }
             StatusAction.Retry -> observeScanner().value.target?.let(connectScanner::invoke)
-            StatusAction.Disconnect -> disconnectScanner()
+            StatusAction.Disconnect -> {
+                // Also how the screen is left after a shutdown; the next visit starts clean.
+                shutdownJob?.cancel()
+                shutdown.value = null
+                shutdownNotConfirmed.value = false
+                disconnectScanner()
+            }
             is StatusAction.DismissWarning -> dismissWarning(action.warningId)
             StatusAction.StartRecording -> send(RecordingCommand.Start) { startRecording() }
             StatusAction.StopRecording -> send(RecordingCommand.Stop) { stopRecording() }
+            StatusAction.ShutDown -> startShutdown()
+            StatusAction.CancelShutdown -> cancelCountdown()
         }
+    }
+
+    /**
+     * Counts down, then sends the shutdown once. Until the countdown ends nothing is sent and
+     * [cancelCountdown] stops it; after that the request runs to its answer.
+     */
+    private fun startShutdown() {
+        if (shutdown.value != null || !StatusUiState.from(observeScanner().value).canShutDown) return
+        shutdownNotConfirmed.value = false
+        shutdown.value = Shutdown.Countdown(COUNTDOWN_SECONDS)
+        shutdownJob = viewModelScope.launch {
+            for (left in COUNTDOWN_SECONDS - 1 downTo 0) {
+                delay(1.seconds)
+                if (left > 0) shutdown.value = Shutdown.Countdown(left)
+            }
+            shutdown.value = Shutdown.Sending
+            when (shutDownScanner()) {
+                is Outcome.Ok -> shutdown.value = Shutdown.Done
+                is Outcome.Failed -> {
+                    shutdownNotConfirmed.value = true
+                    shutdown.value = null
+                }
+            }
+        }
+    }
+
+    /** Only a countdown can be cancelled; a request already sent runs to its answer. */
+    private fun cancelCountdown() {
+        if (shutdown.value !is Shutdown.Countdown) return
+        shutdownJob?.cancel()
+        shutdown.value = null
     }
 
     /** The newest read wins; the last value stays shown meanwhile. */
@@ -131,5 +190,8 @@ class StatusViewModel(
     private companion object {
         /** App choice: how long the buttons wait for the state event after an accepted command. */
         val STATE_WAIT = 5.seconds
+
+        /** App choice: how long a shutdown can be cancelled before it is sent. */
+        const val COUNTDOWN_SECONDS = 5
     }
 }

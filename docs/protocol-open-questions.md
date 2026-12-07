@@ -299,3 +299,26 @@ spec (docs/phone-protocol.md on the scanner side), *provisional* ones may still 
    **Answer:** Not in the spec; asked of the scanner side (2026-11-04).
 
    **Scanner answer (2026-11-04):** Binding (dLidar's docs/phone-protocol.md, build 5250d33): field `hostname`, a string, the short host name (`gethostname()` up to the first `.`), added after `protocol`. Optional: older builds leave it out, and it is left out when the name cannot be read. Protocol stays 1.
+
+38. **Shutdown:** can the phone shut the scanner (the Pi) down? Proposed: a command
+    `system.shutdown` without arguments that answers `{"accepted":true}` at once; the scanner
+    then waits at least 1 s before it powers off, so the answer leaves over BLE first. No
+    `result` event. Error `busy` while a recording is preparing, running or being saved.
+    `hello` lists the command; protocol stays 1; like every request it needs the bond. Open
+    points: (a) are the name and the answer acceptable? (b) what happens to a running
+    recording: `busy`, or is it saved first and the Pi powered off then? (c) how long does the
+    Pi take to halt, and how can the user tell that power can be cut? *App:* shows **Shutdown**
+    above Disconnect while connected, disabled unless `hello` lists the command; sends the
+    command after a 5 s countdown that can be cancelled, also during a recording; counts any
+    `ok:true` as accepted, then closes the link and does not reconnect; on an error answer, no
+    answer or a lost link it says that the shutdown was not confirmed and stays connected.
+
+   **Answer:** Not in the spec; asked of the scanner side (2026-12-07).
+
+   **Scanner answer (2026-12-07):** Provisional, not binding yet (the scanner side asks the user before it opens the change). The scanner already powers off cleanly: a 5 s hold of its push button saves any recording, then runs `systemctl poweroff`; the right for it exists (polkit rule `50-dlidar-poweroff.rules`). Leaning: (a) the name `system.shutdown` and the answer `{"accepted":true}` are fine, `hello` lists it, the bond is required, protocol stays 1; (b) save first, like the button: a running recording is stopped and saved, then the Pi powers off; `busy` only while finalizing, if at all (the app could then enable the button during a recording); (c) to be measured: the time from the answer to the halt, and what the LED shows (today it blinks at 2 Hz while saving, then goes off).
+
+   **Scanner answer (2026-12-07, later):** Binding (dLidar's docs/phone-protocol.md, section `system.shutdown`; scanner change phone-shutdown; on the dev board as version "12a41e6-dirty"). (a) `system.shutdown`, no arguments, protocol 1; `hello` lists it after `recording.stop`, and only when the scanner can power off; any argument gives `bad_request`; the bond is required. The answer is `{"accepted":true}`; a second request while a shutdown is under way answers `{"accepted":false}` and starts nothing. (b) No `busy`, ever: a preparing, running or finalizing recording is stopped and saved completely, its `state` events (finalizing, idle) are still sent while the link lasts, then the Pi powers off; no event follows for the shutdown itself. (c) The power-off starts at least 2 s after the answer, or once the recording is saved if that takes longer. The halt has not been measured. Once the Pi has halted, the scanner's status LED is off and the Pi's green activity LED stops flashing; then the power can be cut. While a recording is saved, the status LED blinks at 2 Hz. (d) Nothing new: the polkit rule of the button's 5 s hold; if it is missing, dLidar logs a warning and keeps running.
+
+   **App (2026-12-07):** follows the binding answer: the button is enabled during a recording, and there is no `busy` handling. The app closes the link right after the answer, so it does not wait for the recording's last state events. Not yet done on the phone: a real shutdown.
+
+   **Scanner answer (2026-12-07, addition):** The scanner code is commit a197cf6 on the dLidar branch fix/capture-integrity-livox-filter (not pushed yet; the dev board runs it). The link need not stay up while a recording is saved. The status LED also goes off as soon as the recording is saved, while the Pi is still shutting down, so the safe signal is the Pi's green activity LED: it must have stopped flashing. The app's text after an accepted shutdown names both lights.

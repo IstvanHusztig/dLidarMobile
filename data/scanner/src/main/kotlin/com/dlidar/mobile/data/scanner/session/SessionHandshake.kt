@@ -13,6 +13,7 @@ import com.dlidar.mobile.data.scanner.command.HelloCommand
 import com.dlidar.mobile.data.scanner.command.InfoGetCommand
 import com.dlidar.mobile.data.scanner.command.LogGetCommand
 import com.dlidar.mobile.data.scanner.command.RECORDING_COMMANDS
+import com.dlidar.mobile.data.scanner.command.SystemShutdownCommand
 import com.dlidar.mobile.data.scanner.command.WIFI_COMMANDS
 import com.dlidar.mobile.domain.model.Compatibility
 import kotlinx.coroutines.delay
@@ -21,7 +22,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * What happens on every link up: hello first, because its answer decides compatibility and
- * which features are offered (recording control, Wi-Fi setup); then
+ * which features are offered (recording control, Wi-Fi setup, the log, shutdown); then
  * status.get (through the refresher) and info.get together, each repeated until it succeeds.
  * After a protocol mismatch nothing more is sent. While the scanner sends nothing that is a
  * protocol message (its echo test service, for example), only hello is repeated, every
@@ -59,6 +60,7 @@ internal class SessionHandshake(
                 recordingControl = commands.containsAll(RECORDING_COMMANDS),
                 wifiSetup = commands.containsAll(WIFI_COMMANDS),
                 log = LogGetCommand.NAME in commands,
+                shutdown = SystemShutdownCommand.name in commands,
             ),
         )
         onReady()

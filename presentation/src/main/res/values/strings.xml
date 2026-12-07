@@ -78,6 +78,14 @@
     <string name="recording_busy">The last recording is still being saved. Try again when the state is Idle.</string>
     <string name="recording_start_failed">The recording could not be started. Try again.</string>
     <string name="recording_stop_failed">The recording could not be stopped. Try again, or use the button on the scanner.</string>
+    <string name="action_shut_down">Shutdown</string>
+    <string name="action_close">Close</string>
+    <string name="shutdown_countdown">Shutting down in</string>
+    <string name="shutdown_seconds">%1$d s</string>
+    <string name="shutdown_sending">Shutting down…</string>
+    <string name="shutdown_done">The scanner is shutting down.</string>
+    <string name="shutdown_done_hint">A running recording is saved first. Cut the power only when the scanner\'s status light is off and the Pi\'s green light has stopped flashing.</string>
+    <string name="shutdown_not_confirmed">The shutdown was not confirmed. The scanner may still be on.</string>
 
     <!-- Wi-Fi setup -->
     <string name="action_back">Back</string>

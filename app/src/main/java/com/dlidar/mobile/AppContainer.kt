@@ -6,6 +6,7 @@ import com.dlidar.mobile.data.protocol.transport.ByteTransport
 import com.dlidar.mobile.data.scanner.ReconnectPolicy
 import com.dlidar.mobile.data.scanner.ScannerRepositoryImpl
 import com.dlidar.mobile.data.scanner.log.ScannerLogImpl
+import com.dlidar.mobile.data.scanner.power.ScannerPowerImpl
 import com.dlidar.mobile.data.scanner.wifi.ScannerWifiImpl
 import com.dlidar.mobile.domain.port.Clock
 import com.dlidar.mobile.domain.usecase.ConnectScanner
@@ -18,6 +19,7 @@ import com.dlidar.mobile.domain.usecase.JoinWifi
 import com.dlidar.mobile.domain.usecase.ReadScannerLog
 import com.dlidar.mobile.domain.usecase.ReadScannerWifi
 import com.dlidar.mobile.domain.usecase.ScanWifiNetworks
+import com.dlidar.mobile.domain.usecase.ShutDownScanner
 import com.dlidar.mobile.domain.usecase.StartRecording
 import com.dlidar.mobile.domain.usecase.StopRecording
 import com.dlidar.mobile.infra.ble.AndroidBleTransport
@@ -62,6 +64,8 @@ class AppContainer(context: Context) {
     val readScannerWifi = ReadScannerWifi(scannerWifi)
 
     val readScannerLog = ReadScannerLog(ScannerLogImpl(repository, logger))
+
+    val shutDownScanner = ShutDownScanner(ScannerPowerImpl(repository), repository)
 
     val themeSetting = ThemeSetting(context)
 

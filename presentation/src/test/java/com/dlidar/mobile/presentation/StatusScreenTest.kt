@@ -10,7 +10,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.dlidar.mobile.domain.model.Compatibility
 import com.dlidar.mobile.domain.model.ConnectionState
 import com.dlidar.mobile.domain.model.DeviceInfo
@@ -265,5 +268,115 @@ class StatusScreenTest {
         assertFalse(StatusUiState.from(snapshot.copy(status = null)).canStart)
         assertFalse(StatusUiState.from(snapshot.copy(connection = ConnectionState.Disconnected)).showRecordingControls)
         assertFalse(StatusUiState.from(snapshot.copy(compatibility = Compatibility.UpdateAppRequired(2))).showRecordingControls)
+    }
+
+    // --- Shutdown --------------------------------------------------------------------------
+
+    private val idle = live.copy(status = ScannerStatus(RecordingState.Idle, 0, 0, true, "/media/usb/scans"))
+
+    @Test
+    fun `shut down sits on every tab when offered and sends its action`() {
+        val actions = mutableListOf<StatusAction>()
+        compose.setContent { StatusScreen(idle.copy(showShutdown = true, canShutDown = true), onAction = { actions += it }) }
+
+        for (tab in listOf("Device", "Info", "Diagnostics")) {
+            compose.onNodeWithText(tab).performClick()
+            compose.onNodeWithText("Shutdown").assertIsDisplayed().assertIsEnabled()
+        }
+        compose.onNodeWithText("Shutdown").performClick()
+        assertEquals(listOf<StatusAction>(StatusAction.ShutDown), actions)
+    }
+
+    @Test
+    fun `no shut down button when it is not shown`() {
+        compose.setContent { StatusScreen(idle, onAction = {}) }
+        compose.onNodeWithText("Shutdown").assertDoesNotExist()
+    }
+
+    @Test
+    fun `shut down is shown switched off when it cannot be used, on every tab`() {
+        val actions = mutableListOf<StatusAction>()
+        compose.setContent { StatusScreen(live.copy(showShutdown = true, canShutDown = false), onAction = { actions += it }) }
+
+        for (tab in listOf("Device", "Info", "Diagnostics")) {
+            compose.onNodeWithText(tab).performClick()
+            compose.onNodeWithText("Shutdown").assertIsDisplayed().assertIsNotEnabled()
+        }
+        compose.onNodeWithText("Shutdown").performClick()
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test
+    fun `shutdown sits on top of disconnect, in one column with the same left edge`() {
+        compose.setContent { StatusScreen(idle.copy(showShutdown = true, canShutDown = true), onAction = {}) }
+        val disconnect = compose.onNodeWithText("Disconnect").fetchSemanticsNode().boundsInRoot
+        val shutDown = compose.onNodeWithText("Shutdown").fetchSemanticsNode().boundsInRoot
+
+        assertTrue(disconnect.top >= shutDown.bottom)
+        assertEquals(shutDown.left, disconnect.left, 0.5f)
+    }
+
+    @Test
+    fun `a shutdown that was not confirmed is explained`() {
+        // Not live: the notice outlasts a lost link.
+        compose.setContent { StatusScreen(idle.copy(isLive = false, shutdownNotConfirmed = true), onAction = {}) }
+        compose.onNodeWithText("The shutdown was not confirmed. The scanner may still be on.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the countdown shows the seconds and cancel, and the screen under it takes nothing`() {
+        val actions = mutableListOf<StatusAction>()
+        val offered = idle.copy(showShutdown = true, canShutDown = true, showRecordingControls = true, canStart = true)
+        var state by mutableStateOf(offered)
+        compose.setContent { StatusScreen(state, onAction = { actions += it }) }
+        // The tab last: it replaces the Device tab's content.
+        val covered = listOf("Disconnect", "Start recording", "Shutdown", "Info")
+        val places = covered.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.center }
+        fun tapAll() = places.forEach { place -> compose.onRoot().performTouchInput { click(place) } }
+
+        // The taps do reach the screen while nothing covers it.
+        tapAll()
+        assertEquals(
+            listOf(StatusAction.Disconnect, StatusAction.StartRecording, StatusAction.ShutDown),
+            actions.toList(),
+        )
+        compose.onNodeWithText("Start recording").assertDoesNotExist()
+        compose.onNodeWithText("Device").performClick()
+        actions.clear()
+
+        state = offered.copy(shutdown = StatusUiState.Shutdown.Countdown(3))
+        compose.onNodeWithText("Shutting down in").assertIsDisplayed()
+        compose.onNodeWithText("3 s").assertIsDisplayed()
+        tapAll()
+        assertTrue(actions.isEmpty())
+        covered.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+
+        state = offered.copy(shutdown = StatusUiState.Shutdown.Countdown(2))
+        compose.onNodeWithText("2 s").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(listOf<StatusAction>(StatusAction.CancelShutdown), actions)
+
+        // The tab did not change under the overlay.
+        state = offered
+        compose.onNodeWithText("Start recording").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a shutdown being sent offers no button, an accepted one offers close`() {
+        val actions = mutableListOf<StatusAction>()
+        var state by mutableStateOf(idle.copy(showShutdown = true, canShutDown = true, shutdown = StatusUiState.Shutdown.Sending))
+        compose.setContent { StatusScreen(state, onAction = { actions += it }) }
+
+        compose.onNodeWithText("Shutting down…").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").assertDoesNotExist()
+        compose.onNodeWithText("Close").assertDoesNotExist()
+
+        // The connection is closed by then.
+        state = idle.copy(connection = ConnectionState.Disconnected, isLive = false, canRetry = true, shutdown = StatusUiState.Shutdown.Done)
+        compose.onNodeWithText("The scanner is shutting down.").assertIsDisplayed()
+        compose.onNodeWithText("the Pi's green light has stopped flashing", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Cancel").assertDoesNotExist()
+        compose.onNodeWithText("Close").performClick()
+        assertEquals(listOf<StatusAction>(StatusAction.Disconnect), actions)
     }
 }

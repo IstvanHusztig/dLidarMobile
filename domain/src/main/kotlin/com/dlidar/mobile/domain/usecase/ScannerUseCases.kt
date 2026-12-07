@@ -12,6 +12,7 @@ import com.dlidar.mobile.domain.model.WifiNetwork
 import com.dlidar.mobile.domain.model.WifiPassword
 import com.dlidar.mobile.domain.model.WifiScan
 import com.dlidar.mobile.domain.port.ScannerLog
+import com.dlidar.mobile.domain.port.ScannerPower
 import com.dlidar.mobile.domain.port.ScannerWifi
 import com.dlidar.mobile.domain.port.WifiNetworkScanner
 import com.dlidar.mobile.domain.result.DomainError
@@ -86,6 +87,18 @@ class ReadScannerWifi(private val wifi: ScannerWifi) {
 
 class ReadScannerLog(private val log: ScannerLog) {
     suspend operator fun invoke(older: LogCursor?, threshold: LogThreshold): Outcome<LogPage> = log.read(older, threshold)
+}
+
+/**
+ * Shuts the scanner down. Once it accepted, the connection is closed, so the app does not chase
+ * a scanner that is powering off. After a failure the connection stays as it is.
+ */
+class ShutDownScanner(private val power: ScannerPower, private val repository: ScannerRepository) {
+    suspend operator fun invoke(): Outcome<Unit> {
+        val outcome = power.shutDown()
+        if (outcome is Outcome.Ok) repository.disconnect()
+        return outcome
+    }
 }
 
 class DismissWarning(private val repository: ScannerRepository) {

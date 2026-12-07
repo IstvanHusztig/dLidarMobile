@@ -42,11 +42,31 @@ data class StatusUiState(
     /** The scanner's Wi-Fi for the Wi-Fi row; null while it is being read. */
     val scannerWifi: ScannerWifiStatus? = null,
     val wifiReadFailed: Boolean = false,
+    /** Shut down is shown: live, and the scanner answered hello. */
+    val showShutdown: Boolean = false,
+    /**
+     * Shut down can be pressed: shown, and the scanner takes the command. Otherwise the button
+     * is shown switched off. A recording does not block it: the scanner saves it first.
+     */
+    val canShutDown: Boolean = false,
+    /** A shutdown is on its way; the screen is grayed out meanwhile. */
+    val shutdown: Shutdown? = null,
+    /** The last shutdown got an error, no answer, or lost the link: the scanner may still be on. */
+    val shutdownNotConfirmed: Boolean = false,
 ) {
     /** A start or stop the scanner refused, or that got no answer. */
     data class CommandFailure(val command: RecordingCommand, val error: DomainError)
 
     enum class RecordingCommand { Start, Stop }
+
+    /** The steps of a shutdown, from the press to the scanner's answer. */
+    sealed interface Shutdown {
+        /** Nothing is sent yet; the user can still cancel. */
+        data class Countdown(val secondsLeft: Int) : Shutdown
+        data object Sending : Shutdown
+        /** The scanner accepted and is powering off; the connection is closed. */
+        data object Done : Shutdown
+    }
 
     /** The last wifi.status read for the Wi-Fi row. */
     sealed interface WifiRead {
@@ -62,11 +82,15 @@ data class StatusUiState(
             sending: Boolean = false,
             commandFailure: CommandFailure? = null,
             wifi: WifiRead = WifiRead.Reading,
+            shutdown: Shutdown? = null,
+            shutdownNotConfirmed: Boolean = false,
         ): StatusUiState {
             val live = snapshot.connection == ConnectionState.Connected
             val controls = live && snapshot.compatibility.allowsRequests && snapshot.canControlRecording
             val recordingState = snapshot.status?.state
             val wifiSetup = live && snapshot.compatibility.allowsRequests && snapshot.canSetUpWifi
+            // Only once hello is answered: before that nobody knows what the scanner takes.
+            val shutdownShown = live && snapshot.compatibility == Compatibility.Compatible
             return StatusUiState(
                 scannerName = snapshot.target?.name,
                 scannerAddress = snapshot.target?.id,
@@ -92,6 +116,11 @@ data class StatusUiState(
                 showWifiSetup = wifiSetup,
                 scannerWifi = (wifi as? WifiRead.Read)?.status.takeIf { wifiSetup },
                 wifiReadFailed = wifiSetup && wifi == WifiRead.Failed,
+                showShutdown = shutdownShown,
+                canShutDown = shutdownShown && snapshot.canShutDown,
+                // Both outlive the connection: an accepted shutdown closes it, a lost link can be the failure.
+                shutdown = shutdown,
+                shutdownNotConfirmed = shutdownNotConfirmed,
             )
         }
     }
@@ -106,4 +135,7 @@ sealed interface StatusAction {
     data class DismissWarning(val warningId: Long) : StatusAction
     data object StartRecording : StatusAction
     data object StopRecording : StatusAction
+    /** Starts the countdown; nothing is sent before it ends. */
+    data object ShutDown : StatusAction
+    data object CancelShutdown : StatusAction
 }

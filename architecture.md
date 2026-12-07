@@ -62,7 +62,8 @@ apply `kotlin-android`), Kotlin 2.4, compileSdk 37, minSdk 26, Java 17 bytecode.
 ### Entities (immutable `data class` / `sealed interface`)
 - `ScannerSnapshot`: the whole picture the UI shows. It holds `target`, `connection`,
   `compatibility`, `canControlRecording` (this connection's `hello` listed `recording.start` and
-  `recording.stop`), `status`, `freeBytes`, `info`, `warnings` and `lastSummary`. Values stay
+  `recording.stop`), `canSetUpWifi`, `canReadLog` and `canShutDown` (`hello` listed
+  `system.shutdown`), `status`, `freeBytes`, `info`, `warnings` and `lastSummary`. Values stay
   after the link drops; `connection` says whether they are live.
 - `ConnectionState`: `Disconnected`, `Connecting(attempt)`, `Connected`,
   `WaitingToRetry(nextAttempt, retryInMillis)`, `WaitingForBluetooth` (reconnects once Bluetooth
@@ -112,6 +113,9 @@ fun interface WifiNetworkScanner { suspend fun scan(): WifiScan }   // the phone
 interface ScannerLog {                               // implemented by ScannerLogImpl in :data:scanner
     suspend fun read(older: LogCursor?, threshold: LogThreshold): Outcome<LogPage>
 }
+interface ScannerPower {                             // implemented by ScannerPowerImpl in :data:scanner
+    suspend fun shutDown(): Outcome<Unit>           // Ok: accepted, powers off shortly after
+}
 fun interface Clock { fun now(): Instant }
 ```
 Wi-Fi types: `WifiNetwork`, `WifiSecurity` (`Wpa2Psk`, `Wpa3Sae`, `Open`, `Unsupported(kind)`),
@@ -129,7 +133,9 @@ Log types: `LogEntry(time, boot, level, source, text)`, `LogLevel` and `LogSourc
 `FindScanners`, `ConnectScanner`, `DisconnectScanner`, `ObserveScanner`, `RefreshStatus`,
 `DismissWarning`, `StartRecording`, `StopRecording`, `ScanWifiNetworks` (merges the list),
 `JoinWifi` (checks `WifiCredentials` first, so a bad request is never sent),
-`ReadScannerWifi` and `ReadScannerLog`. They are thin today and share one file. Rules that
+`ReadScannerWifi`, `ReadScannerLog` and `ShutDownScanner` (once the scanner accepted, it
+disconnects, so the app does not chase a scanner that is powering off). They are thin today and
+share one file. Rules that
 belong to a use case go here, not into ViewModels or repositories.
 
 ### Error model
@@ -228,9 +234,10 @@ Events reach the listener as raw `ProtocolEvent`s; decoding them is a scanner co
 | `SessionHandshake` | Every link up: `hello` first, because its answer decides compatibility, then `status.get` (through the refresher) and `info.get` together. If `hello` returns `unknown_command`, or times out after the scanner sent any protocol message, compatibility is `Unknown` and the rest still goes out, because `hello` is optional. If it times out and nothing the scanner sent was a protocol message, compatibility is `NotAnswering` and only `hello` is repeated, every 30 s (app choice), so a scanner running its echo service is not flooded. On `unsupported_version` or a protocol other than 1, nothing more is sent. |
 | `SessionSignalHandler` | Routes a session's signals: events become inputs through the decoders, gaps a refresh; a `result` event goes to the session's `PendingOperations` by its `op`; `too_many_clients` and `StreamBroken` end the session. |
 | `PendingOperations` | Per session: requests whose outcome comes later in a `result` event. A request registers its id through `call(onSent = …)` before it is written and forgets it when it stops waiting; when the session ends, every waiting request ends without a result. |
-| `LiveSessionSource` | The narrow view of the repository a feature beside it needs (the live session and the snapshot); `ScannerWifiImpl` and `ScannerLogImpl` depend on it, not on the repository. |
+| `LiveSessionSource` | The narrow view of the repository a feature beside it needs (the live session and the snapshot); `ScannerWifiImpl`, `ScannerLogImpl` and `ScannerPowerImpl` depend on it, not on the repository. |
 | `ScannerWifiImpl : ScannerWifi` | `wifi.connect` (`psk` in `sensitiveArgs`, so it never reaches a log) and `wifi.status` on the live session. A join waits for its `result` event up to the answer's `timeout_s` plus 10 s (app choice). When the event cannot come (the link dropped, which joining may cause on the Pi's shared radio) or does not come in time, it reads `wifi.status` after the reconnect: `last` `"pending"` is asked again every 2 s. One deadline (`timeout_s` plus 40 s) covers it all. A `last` for another SSID, or none, is `Unknown`; when the answer was lost too, an unchanged `last` (read before sending) is `Unknown` unless it was seen pending. Offered only when `hello` lists both commands (`NotSupported` otherwise). |
 | `ScannerLogImpl : ScannerLog` | `log.get` on the live session: 100 lines per request (app choice), the lowest level always named, `before` from the previous answer's `more`. An answer can hold fewer lines than asked, even none, while `more` is not null, so a read asks again with the new cursor until it has lines or the start of the log, at most 5 requests (app choice). An entry of an unexpected shape is skipped. Offered only when `hello` lists `log.get` (`NotSupported` otherwise). See [docs/design/logs.md](docs/design/logs.md). |
+| `ScannerPowerImpl : ScannerPower` | `system.shutdown` on the live session. Any `ok:true` counts as accepted, whatever the result holds (app choice). The scanner saves a running recording first and powers off at least 2 s after the answer; it never answers `busy`. Offered only when `hello` lists the command (`NotSupported` otherwise). See open question 38. |
 | `CallRetry` | *App policy:* `status.get` and `info.get` must get through on every connection, so a timeout or `busy` is retried after 1, 2, 4, 8 s. Other failures are not, because the answer would not change. |
 | `ScannerEventDecoders` | Registry of `ScannerEventDecoder`s (`state`, `warning`, `progress`, `summary`). A new event is a new decoder (OCP). Unknown events are ignored, and events whose data does not fit are logged. |
 | `ScannerStateReducer` | A pure function `(ScannerSnapshot, ScannerInput) -> ScannerSnapshot`. Inputs carry their own time, so the reducer needs no clock. *App choices:* a `state` event keeps the last `freeBytes`; `progress` before any status is dropped; warnings are capped at the newest 20, and a warning with the same kind and text is shown once; the warning list of `status.get` replaces the shown one, keeping the id and time of warnings already shown; a different scanner starts from an empty snapshot. |
@@ -293,6 +300,12 @@ Events reach the listener as raw `ProtocolEvent`s; decoding them is a scanner co
 - Screens: `ConnectScreen`, `StatusScreen` (tabs Device, Info and Diagnostics), `WifiSetupScreen`, and
   `LogScreen` inside the Diagnostics tab. Fixing a problem (permissions, turning on
   Bluetooth, location settings) needs the Activity, so the screen hands it to `:app`.
+- Shutdown: `StatusViewModel` owns the 5-second countdown (app choice) and its steps
+  (`Countdown(secondsLeft)`, `Sending`, `Done`); nothing is sent before it ends. It ends by
+  itself when the link goes; a recording does not stop it, because the scanner saves it first.
+  `StatusScreen` shows Shutdown above Disconnect in the top bar (disabled when the scanner's
+  `hello` does not list the command) and draws the steps as an overlay that grays the screen
+  out and takes every touch; Back during a shutdown is handled in `:app`.
 - The echo test service (`anything`, `info`, `flood N SIZE`) does not speak protocol v1. Its
   console lives in `:debug:linktest`, which uses `ByteTransport`, `FrameSplitter` and
   `FrameDecoder` directly and is left out of release builds.

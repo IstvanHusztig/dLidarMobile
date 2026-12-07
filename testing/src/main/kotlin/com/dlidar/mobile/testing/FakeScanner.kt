@@ -30,7 +30,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * Plays the scanner's side of the link, following protocol v1: it reassembles written pieces,
  * answers hello, status.get (with the recording's warnings and the last summary), info.get,
- * recording.start, recording.stop, wifi.connect, wifi.status and log.get (only when hello lists them,
+ * recording.start, recording.stop, wifi.connect, wifi.status, log.get and system.shutdown (only when hello lists them,
  * as an older scanner answers unknown_command), numbers events from 1 per connection, and splits
  * everything it sends into notifications of at most MTU-3 bytes, each message starting in a
  * fresh notification.
@@ -135,6 +135,18 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
             put("text", text)
         }
     }
+
+    // --- Power ---------------------------------------------------------------------------------
+
+    /** How many shutdowns the fake accepted. */
+    var shutdownsAccepted = 0
+        private set
+
+    /** A shutdown is under way, until [restart]. */
+    private var shuttingDown = false
+
+    /** The result of an accepted system.shutdown. */
+    var shutdownResult: JsonObject = buildJsonObject { put("accepted", true) }
 
     /** Every piece written, in order, across connections. */
     val writtenPieces: MutableList<ByteArray> = CopyOnWriteArrayList()
@@ -296,6 +308,7 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
             "recording.start" -> if (lists(cmd)) recordingStart(id) else respondError(id, "unknown_command", "unknown command")
             "recording.stop" -> if (lists(cmd)) recordingStop(id) else respondError(id, "unknown_command", "unknown command")
             "log.get" -> if (lists(cmd)) logGet(id, request["args"] as? JsonObject) else respondError(id, "unknown_command", "unknown command")
+            "system.shutdown" -> if (lists(cmd)) systemShutdown(id) else respondError(id, "unknown_command", "unknown command")
             else -> respondError(id, "unknown_command", "unknown command")
         }
     }
@@ -418,8 +431,29 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         })
     }
 
+    /**
+     * Spec: the answer comes at once. A preparing, running or finalizing recording is stopped and
+     * saved, with its state events, and the Pi powers off after that, which a test plays with
+     * [dropLink]. A second request while a shutdown is under way answers accepted:false.
+     */
+    private fun systemShutdown(id: JsonElement) {
+        if (shuttingDown) return respond(id, buildJsonObject { put("accepted", false) })
+        shuttingDown = true
+        shutdownsAccepted++
+        respond(id, shutdownResult)
+        when (status.state) {
+            "preparing" -> changeStatus(status.copy(state = "idle"))
+            "recording" -> {
+                changeStatus(status.copy(state = "finalizing"))
+                changeStatus(status.copy(state = "idle", lastOk = true))
+            }
+            "finalizing" -> changeStatus(status.copy(state = "idle", lastOk = true))
+        }
+    }
+
     /** dLidar restarts: the link drops, a running join is gone, and `last` is forgotten. */
     fun restart() {
+        shuttingDown = false
         runningJoin = null
         lastJoin = null
         wifiState = "disconnected"
@@ -554,7 +588,11 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         /** Spec: status.get lists the 16 newest warnings. */
         const val MAX_STATUS_WARNINGS = 16
 
-        val CURRENT_COMMANDS = listOf("hello", "status.get", "info.get", "recording.start", "recording.stop", "wifi.connect", "wifi.status", "log.get")
+        val CURRENT_COMMANDS =
+            listOf("hello", "status.get", "info.get", "recording.start", "recording.stop", "wifi.connect", "wifi.status", "log.get", "system.shutdown")
+
+        /** The commands of a scanner from before system.shutdown. */
+        val LOG_COMMANDS = listOf("hello", "status.get", "info.get", "recording.start", "recording.stop", "wifi.connect", "wifi.status", "log.get")
 
         /** The commands of a scanner from before log.get. */
         val WIFI_COMMANDS = listOf("hello", "status.get", "info.get", "recording.start", "recording.stop", "wifi.connect", "wifi.status")

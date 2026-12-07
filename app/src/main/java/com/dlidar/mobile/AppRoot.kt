@@ -30,6 +30,7 @@ import com.dlidar.mobile.presentation.log.LogScreen
 import com.dlidar.mobile.presentation.log.LogViewModel
 import com.dlidar.mobile.presentation.status.StatusAction
 import com.dlidar.mobile.presentation.status.StatusScreen
+import com.dlidar.mobile.presentation.status.StatusUiState
 import com.dlidar.mobile.presentation.status.StatusViewModel
 import com.dlidar.mobile.presentation.wifi.WifiSetupAction
 import com.dlidar.mobile.presentation.wifi.WifiSetupScreen
@@ -159,11 +160,27 @@ private fun StatusRoute(
             container.startRecording,
             container.stopRecording,
             container.readScannerWifi,
+            container.shutDownScanner,
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Also after the Wi-Fi setup, which may have changed the scanner's network.
     LaunchedEffect(Unit) { viewModel.onAction(StatusAction.Shown) }
+
+    val onAction = { action: StatusAction ->
+        viewModel.onAction(action)
+        if (action is StatusAction.Disconnect) onDisconnected()
+    }
+    // While a shutdown is shown, Back belongs to it: it cancels the countdown, does nothing while
+    // the request is on its way, and closes the screen after the scanner accepted. Composed after
+    // AppRoot's handler, so this one wins while it is enabled.
+    BackHandler(enabled = state.shutdown != null) {
+        when (state.shutdown) {
+            is StatusUiState.Shutdown.Countdown -> onAction(StatusAction.CancelShutdown)
+            StatusUiState.Shutdown.Done -> onAction(StatusAction.Disconnect)
+            StatusUiState.Shutdown.Sending, null -> Unit
+        }
+    }
 
     StatusScreen(
         state,
@@ -171,10 +188,8 @@ private fun StatusRoute(
         onWifiSetup = onWifiSetup,
         darkTheme = darkTheme,
         onToggleTheme = onToggleTheme,
-    ) { action ->
-        viewModel.onAction(action)
-        if (action is StatusAction.Disconnect) onDisconnected()
-    }
+        onAction = onAction,
+    )
 }
 
 @Composable

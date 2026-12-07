@@ -14,6 +14,8 @@ data class ScannerSnapshot(
     val canSetUpWifi: Boolean = false,
     /** True when this connection's hello listed log.get. */
     val canReadLog: Boolean = false,
+    /** True when this connection's hello listed system.shutdown. */
+    val canShutDown: Boolean = false,
     val status: ScannerStatus? = null,
     /** Free storage in bytes; null when the scanner does not know it or has not said yet. */
     val freeBytes: Long? = null,

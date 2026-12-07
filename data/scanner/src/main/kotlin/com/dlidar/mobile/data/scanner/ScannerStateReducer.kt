@@ -22,6 +22,7 @@ internal object ScannerStateReducer {
             canControlRecording = input.recordingControl,
             canSetUpWifi = input.wifiSetup,
             canReadLog = input.log,
+            canShutDown = input.shutdown,
         )
         is ScannerInput.StatusLoaded -> snapshot.copy(
             status = input.status,

@@ -2,10 +2,14 @@ package com.dlidar.mobile.presentation
 
 import com.dlidar.mobile.data.protocol.session.DefaultProtocolSessionFactory
 import com.dlidar.mobile.data.scanner.ScannerRepositoryImpl
+import com.dlidar.mobile.data.scanner.power.ScannerPowerImpl
 import com.dlidar.mobile.data.scanner.wifi.ScannerWifiImpl
+import com.dlidar.mobile.domain.model.Compatibility
 import com.dlidar.mobile.domain.model.ConnectionState
 import com.dlidar.mobile.domain.model.RecordingState
 import com.dlidar.mobile.domain.model.ScannerCandidate
+import com.dlidar.mobile.domain.model.ScannerSnapshot
+import com.dlidar.mobile.domain.model.ScannerStatus
 import com.dlidar.mobile.domain.model.WifiNetwork
 import com.dlidar.mobile.domain.model.WifiSecurity
 import com.dlidar.mobile.domain.model.WifiState
@@ -17,10 +21,12 @@ import com.dlidar.mobile.domain.usecase.JoinWifi
 import com.dlidar.mobile.domain.usecase.ObserveScanner
 import com.dlidar.mobile.domain.usecase.ReadScannerWifi
 import com.dlidar.mobile.domain.usecase.RefreshStatus
+import com.dlidar.mobile.domain.usecase.ShutDownScanner
 import com.dlidar.mobile.domain.usecase.StartRecording
 import com.dlidar.mobile.domain.usecase.StopRecording
 import com.dlidar.mobile.presentation.status.StatusAction
 import com.dlidar.mobile.presentation.status.StatusUiState
+import com.dlidar.mobile.presentation.status.StatusUiState.Shutdown
 import com.dlidar.mobile.presentation.status.StatusViewModel
 import com.dlidar.mobile.testing.FakeScanner
 import com.dlidar.mobile.testing.FakeStatus
@@ -66,6 +72,7 @@ class StatusViewModelTest {
             StartRecording(repository),
             StopRecording(repository),
             ReadScannerWifi(ScannerWifiImpl(repository)),
+            ShutDownScanner(ScannerPowerImpl(repository), repository),
         )
         repository.connect(ScannerCandidate("AA:BB", "dLidar", -50))
         runCurrent()
@@ -265,5 +272,236 @@ class StatusViewModelTest {
         viewModel.onAction(StatusAction.Retry)
         runCurrent()
         assertTrue(viewModel.state.value.isLive)
+    }
+
+    // --- Shutdown --------------------------------------------------------------------------
+
+    private val shutdownRequests: Int get() = fake.commandNames.count { it == "system.shutdown" }
+
+    /** One second of the countdown. */
+    private fun TestScope.second(times: Int = 1) = repeat(times) {
+        advanceTimeBy(1_000)
+        runCurrent()
+    }
+
+    @Test
+    fun `shut down is shown once hello is answered, and off only for an older scanner`() {
+        val snapshot = ScannerSnapshot(
+            connection = ConnectionState.Connected,
+            compatibility = Compatibility.Compatible,
+            canShutDown = true,
+        )
+        fun inState(state: RecordingState) = StatusUiState.from(snapshot.copy(status = ScannerStatus(state, 0, 0, true, "")))
+
+        StatusUiState.from(snapshot).let {
+            assertTrue(it.showShutdown)
+            assertTrue(it.canShutDown)
+        }
+        // Spec: a recording does not block; the scanner saves it first.
+        val states = listOf(
+            RecordingState.Idle, RecordingState.Preparing, RecordingState.Recording, RecordingState.Finalizing,
+            RecordingState.Error, RecordingState.Unknown("calibrating"),
+        )
+        for (state in states) assertTrue("$state", inState(state).canShutDown)
+
+        // A scanner without the command: shown, but off.
+        StatusUiState.from(snapshot.copy(canShutDown = false)).let {
+            assertTrue(it.showShutdown)
+            assertFalse(it.canShutDown)
+        }
+        // Before hello is answered nobody knows what the scanner takes.
+        assertFalse(StatusUiState.from(snapshot.copy(compatibility = Compatibility.Unknown)).showShutdown)
+        assertFalse(StatusUiState.from(snapshot.copy(connection = ConnectionState.Disconnected)).showShutdown)
+        assertFalse(StatusUiState.from(snapshot.copy(connection = ConnectionState.Connecting(1))).showShutdown)
+        assertFalse(StatusUiState.from(snapshot.copy(compatibility = Compatibility.UpdateAppRequired(2))).showShutdown)
+        assertFalse(StatusUiState.from(snapshot.copy(compatibility = Compatibility.NotAnswering)).showShutdown)
+        assertFalse(StatusUiState.from(snapshot.copy(connection = ConnectionState.Disconnected)).canShutDown)
+    }
+
+    @Test
+    fun `an older scanner shows shut down switched off, and the action does nothing`() = runTest(dispatcher) {
+        fake.hello = FakeScanner.defaultHello(commands = FakeScanner.LOG_COMMANDS)
+        val (viewModel, _) = viewModel()
+        assertTrue(viewModel.state.value.showShutdown)
+        assertFalse(viewModel.state.value.canShutDown)
+
+        viewModel.onAction(StatusAction.ShutDown)
+        second(10)
+        assertNull(viewModel.state.value.shutdown)
+        assertEquals(0, shutdownRequests)
+    }
+
+    @Test
+    fun `the countdown runs from 5 to 1, then the shutdown is sent once`() = runTest(dispatcher) {
+        fake.silentCommands += "system.shutdown"
+        val (viewModel, _) = viewModel()
+        assertTrue(viewModel.state.value.canShutDown)
+
+        viewModel.onAction(StatusAction.ShutDown)
+        runCurrent()
+        for (left in 5 downTo 1) {
+            assertEquals(Shutdown.Countdown(left), viewModel.state.value.shutdown)
+            assertEquals(0, shutdownRequests)
+            advanceTimeBy(999)
+            runCurrent()
+            assertEquals(Shutdown.Countdown(left), viewModel.state.value.shutdown)
+            advanceTimeBy(1)
+            runCurrent()
+        }
+
+        // Nothing can be cancelled any more.
+        assertEquals(Shutdown.Sending, viewModel.state.value.shutdown)
+        assertEquals(1, shutdownRequests)
+        viewModel.onAction(StatusAction.CancelShutdown)
+        runCurrent()
+        assertEquals(Shutdown.Sending, viewModel.state.value.shutdown)
+        assertEquals(emptyList<String>(), fake.violations)
+    }
+
+    @Test
+    fun `cancel stops the countdown and nothing is sent`() = runTest(dispatcher) {
+        val (viewModel, _) = viewModel()
+        viewModel.onAction(StatusAction.ShutDown)
+        second(2)
+        assertEquals(Shutdown.Countdown(3), viewModel.state.value.shutdown)
+
+        viewModel.onAction(StatusAction.CancelShutdown)
+        runCurrent()
+        assertNull(viewModel.state.value.shutdown)
+        second(10)
+        assertEquals(0, shutdownRequests)
+        assertTrue(viewModel.state.value.isLive)
+
+        // A new countdown starts from the top.
+        viewModel.onAction(StatusAction.ShutDown)
+        runCurrent()
+        assertEquals(Shutdown.Countdown(5), viewModel.state.value.shutdown)
+    }
+
+    @Test
+    fun `a second press during the countdown changes nothing`() = runTest(dispatcher) {
+        val (viewModel, _) = viewModel()
+        viewModel.onAction(StatusAction.ShutDown)
+        second(2)
+        viewModel.onAction(StatusAction.ShutDown)
+        runCurrent()
+        assertEquals(Shutdown.Countdown(3), viewModel.state.value.shutdown)
+
+        second(3)
+        assertEquals(1, shutdownRequests)
+    }
+
+    @Test
+    fun `a dropped link ends the countdown for good`() = runTest(dispatcher) {
+        val (viewModel, _) = viewModel()
+        viewModel.onAction(StatusAction.ShutDown)
+        second(2)
+
+        fake.dropLink()
+        runCurrent()
+        assertNull(viewModel.state.value.shutdown)
+
+        // Not sent after the reconnect either.
+        second(10)
+        assertTrue(viewModel.state.value.isLive)
+        assertNull(viewModel.state.value.shutdown)
+        assertFalse(viewModel.state.value.shutdownNotConfirmed)
+        assertEquals(0, shutdownRequests)
+    }
+
+    @Test
+    fun `a recording does not stop the shutdown, the scanner saves it first`() = runTest(dispatcher) {
+        val (viewModel, _) = viewModel()
+        viewModel.onAction(StatusAction.ShutDown)
+        second(2)
+
+        // The button on the scanner.
+        fake.changeStatus(fake.status.copy(state = "recording"))
+        runCurrent()
+        assertEquals(Shutdown.Countdown(3), viewModel.state.value.shutdown)
+        assertTrue(viewModel.state.value.canShutDown)
+
+        second(3)
+        assertEquals(Shutdown.Done, viewModel.state.value.shutdown)
+        assertEquals(1, fake.shutdownsAccepted)
+        assertEquals("idle", fake.status.state)
+    }
+
+    @Test
+    fun `an accepted shutdown closes the connection and stays shown until the screen is left`() = runTest(dispatcher) {
+        val (viewModel, _) = viewModel()
+        viewModel.onAction(StatusAction.ShutDown)
+        second(5)
+
+        assertEquals(Shutdown.Done, viewModel.state.value.shutdown)
+        assertEquals(1, fake.shutdownsAccepted)
+        assertEquals(ConnectionState.Disconnected, viewModel.state.value.connection)
+        assertFalse(viewModel.state.value.shutdownNotConfirmed)
+
+        // The Pi powers off; the app does not look for it.
+        fake.dropLink()
+        second(60)
+        assertEquals(Shutdown.Done, viewModel.state.value.shutdown)
+        assertEquals(ConnectionState.Disconnected, viewModel.state.value.connection)
+        assertEquals(1, fake.connectAttempts)
+        assertEquals(1, shutdownRequests)
+
+        // Close.
+        viewModel.onAction(StatusAction.Disconnect)
+        runCurrent()
+        assertNull(viewModel.state.value.shutdown)
+    }
+
+    @Test
+    fun `an error answer means not confirmed, and the next countdown clears the notice`() = runTest(dispatcher) {
+        fake.scriptedErrors["system.shutdown"] = ArrayDeque(listOf("failed"))
+        val (viewModel, _) = viewModel()
+        viewModel.onAction(StatusAction.ShutDown)
+        second(5)
+
+        assertNull(viewModel.state.value.shutdown)
+        assertTrue(viewModel.state.value.shutdownNotConfirmed)
+        assertTrue(viewModel.state.value.isLive)
+
+        viewModel.onAction(StatusAction.ShutDown)
+        runCurrent()
+        assertFalse(viewModel.state.value.shutdownNotConfirmed)
+        assertEquals(Shutdown.Countdown(5), viewModel.state.value.shutdown)
+    }
+
+    @Test
+    fun `no answer means not confirmed, and the scanner stays connected`() = runTest(dispatcher) {
+        fake.silentCommands += "system.shutdown"
+        val (viewModel, _) = viewModel()
+        viewModel.onAction(StatusAction.ShutDown)
+        second(5)
+        assertEquals(Shutdown.Sending, viewModel.state.value.shutdown)
+
+        advanceTimeBy(5_100)
+        runCurrent()
+        assertNull(viewModel.state.value.shutdown)
+        assertTrue(viewModel.state.value.shutdownNotConfirmed)
+        assertTrue(viewModel.state.value.isLive)
+        assertEquals(1, shutdownRequests)
+    }
+
+    @Test
+    fun `a link lost before the answer stays reported until the scanner is connected again`() = runTest(dispatcher) {
+        fake.silentCommands += "system.shutdown"
+        val (viewModel, _) = viewModel()
+        viewModel.onAction(StatusAction.ShutDown)
+        second(5)
+
+        fake.dropLink()
+        runCurrent()
+        assertNull(viewModel.state.value.shutdown)
+        assertTrue(viewModel.state.value.shutdownNotConfirmed)
+        assertTrue(viewModel.state.value.connection is ConnectionState.WaitingToRetry)
+
+        advanceTimeBy(1_100)
+        runCurrent()
+        assertTrue(viewModel.state.value.isLive)
+        assertFalse(viewModel.state.value.shutdownNotConfirmed)
+        assertEquals(1, shutdownRequests)
     }
 }

@@ -15,18 +15,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.dlidar.mobile.domain.model.WifiState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -34,6 +43,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -41,12 +53,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dlidar.mobile.domain.model.ConnectionState
 import com.dlidar.mobile.domain.model.DeviceInfo
@@ -76,58 +91,157 @@ fun StatusScreen(
     onAction: (StatusAction) -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(StatusTab.Device) }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(state.scannerName ?: stringResource(R.string.status_title_fallback))
-                        ConnectionDot(state, onAction)
+    val shutdown = state.shutdown
+    Box {
+        Scaffold(
+            // Under the shutdown overlay the screen is not there for TalkBack either.
+            modifier = if (shutdown != null) Modifier.clearAndSetSemantics {} else Modifier,
+            topBar = {
+                TopAppBar(
+                    // Tall enough for Shutdown and Disconnect, one above the other.
+                    expandedHeight = 96.dp,
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // A long name gives way to the buttons; the dot stays.
+                            Text(
+                                state.scannerName ?: stringResource(R.string.status_title_fallback),
+                                style = MaterialTheme.typography.headlineMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            ConnectionDot(state, onAction)
+                        }
+                    },
+                    actions = {
+                        if (onToggleTheme != null) ThemeButton(darkTheme, onToggleTheme)
+                        // One column, Shutdown on top. Filled like Start and Stop recording, each
+                        // in its own colour; lower than a full touch target, to sit close together.
+                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                            Column(
+                                Modifier.width(IntrinsicSize.Max).padding(end = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (state.showShutdown) {
+                                    BarButton(
+                                        stringResource(R.string.action_shut_down),
+                                        MaterialTheme.colorScheme.error,
+                                        MaterialTheme.colorScheme.onError,
+                                        enabled = state.canShutDown,
+                                    ) { onAction(StatusAction.ShutDown) }
+                                }
+                                BarButton(
+                                    stringResource(R.string.action_disconnect),
+                                    MaterialTheme.colorScheme.secondary,
+                                    MaterialTheme.colorScheme.onSecondary,
+                                ) { onAction(StatusAction.Disconnect) }
+                            }
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                // Shown on every tab: why the values are not live, and what blocks requests.
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!state.isLive) ConnectionBanner(state, onAction)
+                    if (state.shutdownNotConfirmed) Notice(stringResource(R.string.shutdown_not_confirmed), MaterialTheme.colorScheme.errorContainer)
+                    if (state.updateAppRequired) Notice(stringResource(R.string.update_app), MaterialTheme.colorScheme.errorContainer)
+                    if (state.updateScannerRequired) Notice(stringResource(R.string.update_scanner), MaterialTheme.colorScheme.errorContainer)
+                    if (state.notAnswering) Notice(stringResource(R.string.not_answering), MaterialTheme.colorScheme.errorContainer)
+                    if (state.refreshError != null) Notice(stringResource(R.string.refresh_failed), MaterialTheme.colorScheme.errorContainer)
+                }
+                PrimaryTabRow(selectedTabIndex = tab.ordinal, modifier = Modifier.padding(top = 8.dp)) {
+                    StatusTab.entries.forEach { entry ->
+                        Tab(selected = tab == entry, onClick = { tab = entry }, text = { Text(stringResource(entry.title)) })
                     }
-                },
-                actions = {
-                    if (onToggleTheme != null) ThemeButton(darkTheme, onToggleTheme)
-                    TextButton(onClick = { onAction(StatusAction.Disconnect) }) { Text(stringResource(R.string.action_disconnect)) }
-                },
-            )
-        },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            // Shown on every tab: why the values are not live, and what blocks requests.
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!state.isLive) ConnectionBanner(state, onAction)
-                if (state.updateAppRequired) Notice(stringResource(R.string.update_app), MaterialTheme.colorScheme.errorContainer)
-                if (state.updateScannerRequired) Notice(stringResource(R.string.update_scanner), MaterialTheme.colorScheme.errorContainer)
-                if (state.notAnswering) Notice(stringResource(R.string.not_answering), MaterialTheme.colorScheme.errorContainer)
-                if (state.refreshError != null) Notice(stringResource(R.string.refresh_failed), MaterialTheme.colorScheme.errorContainer)
-            }
-            PrimaryTabRow(selectedTabIndex = tab.ordinal, modifier = Modifier.padding(top = 8.dp)) {
-                StatusTab.entries.forEach { entry ->
-                    Tab(selected = tab == entry, onClick = { tab = entry }, text = { Text(stringResource(entry.title)) })
                 }
-            }
-            when (tab) {
-                StatusTab.Device -> TabList {
-                    items(state.warnings, key = { it.id }) { warning -> WarningCard(warning, onAction) }
-                    if (state.showWifiSetup) item { WifiRow(state, onWifiSetup) }
-                    if (state.showRecordingControls) item { RecordingControls(state, onAction) }
-                    item {
-                        // Refreshes what this tab shows: the status and the Wi-Fi row.
-                        val canRefresh = state.isLive && !state.updateAppRequired && !state.updateScannerRequired && !state.notAnswering
-                        RecordingCard(state.status, state.freeBytes, state.isLive, onRefresh = { onAction(StatusAction.Refresh) }.takeIf { canRefresh })
+                when (tab) {
+                    StatusTab.Device -> TabList {
+                        items(state.warnings, key = { it.id }) { warning -> WarningCard(warning, onAction) }
+                        if (state.showWifiSetup) item { WifiRow(state, onWifiSetup) }
+                        if (state.showRecordingControls) item { RecordingControls(state, onAction) }
+                        item {
+                            // Refreshes what this tab shows: the status and the Wi-Fi row.
+                            val canRefresh = state.isLive && !state.updateAppRequired && !state.updateScannerRequired && !state.notAnswering
+                            RecordingCard(state.status, state.freeBytes, state.isLive, onRefresh = { onAction(StatusAction.Refresh) }.takeIf { canRefresh })
+                        }
+                        state.summary?.let { summary -> item { SummaryCard(summary) } }
                     }
-                    state.summary?.let { summary -> item { SummaryCard(summary) } }
+                    StatusTab.Info -> TabList {
+                        item { ScannerCard(state) }
+                    }
+                    StatusTab.Diagnostics -> Box(Modifier.fillMaxSize()) {
+                        if (diagnosticsTab != null) diagnosticsTab()
+                        else Text(stringResource(R.string.log_not_available), modifier = Modifier.padding(16.dp))
+                    }
                 }
-                StatusTab.Info -> TabList {
-                    item { ScannerCard(state) }
+            }
+        }
+        if (shutdown != null) ShutdownOverlay(shutdown, onAction)
+    }
+}
+
+/**
+ * Grays the whole screen out, the top bar included, and takes every touch. On it: the seconds
+ * left with Cancel, then "being sent" without a button, then the outcome with Close.
+ */
+@Composable
+private fun ShutdownOverlay(shutdown: StatusUiState.Shutdown, onAction: (StatusAction) -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.7f))
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
                 }
-                StatusTab.Diagnostics -> Box(Modifier.fillMaxSize()) {
-                    if (diagnosticsTab != null) diagnosticsTab()
-                    else Text(stringResource(R.string.log_not_available), modifier = Modifier.padding(16.dp))
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.padding(horizontal = 32.dp),
+        ) {
+            Column(
+                Modifier.padding(horizontal = 32.dp, vertical = 24.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when (shutdown) {
+                    is StatusUiState.Shutdown.Countdown -> {
+                        Text(stringResource(R.string.shutdown_countdown), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.shutdown_seconds, shutdown.secondsLeft),
+                            style = MaterialTheme.typography.displayLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Button(onClick = { onAction(StatusAction.CancelShutdown) }) { Text(stringResource(R.string.action_cancel)) }
+                    }
+                    StatusUiState.Shutdown.Sending ->
+                        Text(stringResource(R.string.shutdown_sending), style = MaterialTheme.typography.titleMedium)
+                    StatusUiState.Shutdown.Done -> {
+                        Text(stringResource(R.string.shutdown_done), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.shutdown_done_hint), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                        // The connection is closed already; this leaves for the connect screen.
+                        Button(onClick = { onAction(StatusAction.Disconnect) }) { Text(stringResource(R.string.action_close)) }
+                    }
                 }
             }
         }
     }
+}
+
+/** A button of the top bar's column: as wide as the column, filled with its own colour. */
+@Composable
+private fun BarButton(text: String, color: Color, onColor: Color, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        modifier = Modifier.fillMaxWidth().height(36.dp),
+    ) { Text(text, maxLines = 1, softWrap = false) }
 }
 
 private enum class StatusTab(@StringRes val title: Int) {
@@ -358,8 +472,14 @@ private fun InfoCard(title: String, action: (@Composable () -> Unit)? = null, co
 @Composable
 private fun ThemeButton(darkTheme: Boolean, onClick: () -> Unit) {
     val description = stringResource(if (darkTheme) R.string.action_theme_light else R.string.action_theme_dark)
-    TextButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = description }) {
-        Text(if (darkTheme) "\u263C" else "\u263E", style = MaterialTheme.typography.titleLarge)
+    // The bulb shows the theme in use: filled is the light theme, empty the dark one.
+    IconButton(onClick = onClick) {
+        Icon(
+            painterResource(if (darkTheme) R.drawable.ic_bulb_off else R.drawable.ic_bulb_on),
+            contentDescription = description,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(28.dp),
+        )
     }
 }
 
@@ -432,6 +552,35 @@ private fun StatusScreenPreview() {
                 info = DeviceInfo("1.0.0", SensorType.UnitreeL2, "L2", 3, 1),
                 warnings = listOf(Warning(1, WarningKind.LensDirty, "The lens looks dirty. Clean it before the next scan.", Instant.EPOCH)),
             ),
+            onAction = {},
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun ShutdownCountdownDarkPreview() = ShutdownCountdownPreview(darkTheme = true)
+
+@Preview
+@Composable
+private fun ShutdownCountdownLightPreview() = ShutdownCountdownPreview(darkTheme = false)
+
+@Composable
+private fun ShutdownCountdownPreview(darkTheme: Boolean) {
+    DLidarTheme(dark = darkTheme) {
+        StatusScreen(
+            state = StatusUiState(
+                scannerName = "dLidar",
+                connection = ConnectionState.Connected,
+                isLive = true,
+                showRecordingControls = true,
+                canStart = true,
+                status = ScannerStatus(RecordingState.Idle, 0, 0, true, "/media/usb/scans"),
+                showShutdown = true,
+                canShutDown = true,
+                shutdown = StatusUiState.Shutdown.Countdown(3),
+            ),
+            darkTheme = darkTheme,
             onAction = {},
         )
     }
