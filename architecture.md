@@ -62,7 +62,7 @@ apply `kotlin-android`), Kotlin 2.4, compileSdk 37, minSdk 26, Java 17 bytecode.
 ### Entities (immutable `data class` / `sealed interface`)
 - `ScannerSnapshot`: the whole picture the UI shows. It holds `target`, `connection`,
   `compatibility`, `canControlRecording` (this connection's `hello` listed `recording.start` and
-  `recording.stop`), `canSetUpWifi`, `canReadLog` and `canShutDown` (`hello` listed
+  `recording.stop`), `canSetUpWifi`, `canReadLog`, `canShutDown`, `canListScans`, `canRenameScans`, `canDeleteScans` (`hello` listed
   `system.shutdown`), `status`, `freeBytes`, `info`, `warnings` and `lastSummary`. Values stay
   after the link drops; `connection` says whether they are live.
 - `ConnectionState`: `Disconnected`, `Connecting(attempt)`, `Connected`,
@@ -238,6 +238,7 @@ Events reach the listener as raw `ProtocolEvent`s; decoding them is a scanner co
 | `ScannerWifiImpl : ScannerWifi` | `wifi.connect` (`psk` in `sensitiveArgs`, so it never reaches a log) and `wifi.status` on the live session. A join waits for its `result` event up to the answer's `timeout_s` plus 10 s (app choice). When the event cannot come (the link dropped, which joining may cause on the Pi's shared radio) or does not come in time, it reads `wifi.status` after the reconnect: `last` `"pending"` is asked again every 2 s. One deadline (`timeout_s` plus 40 s) covers it all. A `last` for another SSID, or none, is `Unknown`; when the answer was lost too, an unchanged `last` (read before sending) is `Unknown` unless it was seen pending. Offered only when `hello` lists both commands (`NotSupported` otherwise). |
 | `ScannerLogImpl : ScannerLog` | `log.get` on the live session: 100 lines per request (app choice), the lowest level always named, `before` from the previous answer's `more`. An answer can hold fewer lines than asked, even none, while `more` is not null, so a read asks again with the new cursor until it has lines or the start of the log, at most 5 requests (app choice). An entry of an unexpected shape is skipped. Offered only when `hello` lists `log.get` (`NotSupported` otherwise). See [docs/design/logs.md](docs/design/logs.md). |
 | `ScannerPowerImpl : ScannerPower` | `system.shutdown` on the live session. Any `ok:true` counts as accepted, whatever the result holds (app choice). The scanner saves a running recording first and powers off at least 2 s after the answer; it never answers `busy`. Offered only when `hello` lists the command (`NotSupported` otherwise). See open question 38. |
+| `ScannerScansImpl : ScannerScans` | `scans.list` (50 scans a request), `scans.rename` and `scans.delete` on the live session; each is offered only when `hello` lists it (`NotSupported` otherwise). The scanner's refusals (`not_found`, `exists`, `bad_request`) arrive as `Remote`. See open question 39. |
 | `CallRetry` | *App policy:* `status.get` and `info.get` must get through on every connection, so a timeout or `busy` is retried after 1, 2, 4, 8 s. Other failures are not, because the answer would not change. |
 | `ScannerEventDecoders` | Registry of `ScannerEventDecoder`s (`state`, `warning`, `progress`, `summary`). A new event is a new decoder (OCP). Unknown events are ignored, and events whose data does not fit are logged. |
 | `ScannerStateReducer` | A pure function `(ScannerSnapshot, ScannerInput) -> ScannerSnapshot`. Inputs carry their own time, so the reducer needs no clock. *App choices:* a `state` event keeps the last `freeBytes`; `progress` before any status is dropped; warnings are capped at the newest 20, and a warning with the same kind and text is shown once; the warning list of `status.get` replaces the shown one, keeping the id and time of warnings already shown; a different scanner starts from an empty snapshot. |
@@ -306,6 +307,10 @@ Events reach the listener as raw `ProtocolEvent`s; decoding them is a scanner co
   `StatusScreen` shows Shutdown above Disconnect in the top bar (disabled when the scanner's
   `hello` does not list the command) and draws the steps as an overlay that grays the screen
   out and takes every touch; Back during a shutdown is handled in `:app`.
+- Scans: `ScansController`, owned by `StatusViewModel`, holds the Scans card's logic (reading the whole list, pages of 10, the search,
+  the rename with the domain's `ScanName` rule, the delete with the same 5-second countdown as
+  Shutdown). One rename, delete or shutdown at a time. `ScansCard.kt` draws the card; rename and
+  the delete countdown use the same grayed-out overlay as Shutdown (`OverlayCard`).
 - The echo test service (`anything`, `info`, `flood N SIZE`) does not speak protocol v1. Its
   console lives in `:debug:linktest`, which uses `ByteTransport`, `FrameSplitter` and
   `FrameDecoder` directly and is left out of release builds.

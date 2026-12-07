@@ -321,4 +321,35 @@ spec (docs/phone-protocol.md on the scanner side), *provisional* ones may still 
 
    **App (2026-12-07):** follows the binding answer: the button is enabled during a recording, and there is no `busy` handling. The app closes the link right after the answer, so it does not wait for the recording's last state events. Not yet done on the phone: a real shutdown.
 
-   **Scanner answer (2026-12-07, addition):** The scanner code is commit a197cf6 on the dLidar branch fix/capture-integrity-livox-filter (not pushed yet; the dev board runs it). The link need not stay up while a recording is saved. The status LED also goes off as soon as the recording is saved, while the Pi is still shutting down, so the safe signal is the Pi's green activity LED: it must have stopped flashing. The app's text after an accepted shutdown names both lights.
+   **Scanner answer (2026-12-07, addition):** The scanner code is commit dc13dd1 (first a197cf6, amended with a test fix) on the dLidar branch fix/capture-integrity-livox-filter (not pushed yet; the dev board runs it). The link need not stay up while a recording is saved. The status LED also goes off as soon as the recording is saved, while the Pi is still shutting down, so the safe signal is the Pi's green activity LED: it must have stopped flashing. The app's text after an accepted shutdown names both lights.
+
+39. **Scans:** can the phone list, rename and delete the scan folders in the recording
+    directory? Proposed (protocol stays 1, each command listed in `hello` on its own, bond
+    required): `scans.list {before, limit}` answers `{"scans":[{"name","modified","bytes",
+    "recording"}],"more":"<cursor>"|null}`, newest first, `before` the opaque cursor of an
+    earlier answer, `limit` 1 to 50 (the app asks for 50 and reads every answer), `modified` in seconds since epoch,
+    and `modified`, `bytes`, `recording` optional; `scans.rename {name, new_name}` answers
+    `{}`, errors `not_found`, `exists`, `bad_request` (name not allowed), `busy` (the scan is
+    being recorded); `scans.delete {name}` answers `{}` once the folder is gone, errors
+    `not_found`, `busy`. The scanner refuses any name that leaves the recording directory.
+    Open points: (a) are names, arguments and answers acceptable? (b) which names are allowed,
+    and does a rename touch files inside the folder? (c) are `modified`, `bytes`, `recording`
+    cheap? (d) how long can a delete take? (e) what is listed? (f) are `not_found` and
+    `exists` fine as new error codes? *App:* shows a **Scans** card under the Recording card,
+    read on connect, when the recording state changes, after a rename or delete and on its
+    refresh button, 10 scans a page with a search over all names; "This scanner cannot list scans." unless `hello` lists `scans.list`;
+    rename checks the name first (1 to 64 characters; letters, digits, space, `.`, `_`, `-`;
+    no leading dot or space, no trailing space); delete is sent after a 5 s countdown that can
+    be cancelled; the scan marked `recording` cannot be renamed or deleted.
+
+   **Answer:** Not in the spec; asked of the scanner side (2026-12-07).
+
+   **Scanner answer (2026-12-07):** Provisional, not binding yet: the user first decides on the scanner side whether a rename keeps the "-scan-<nr>" suffix and whether delete is allowed over the phone at all. Until then: only scan folders are listed (names ending in -scan-<digits>), newest (highest number) first; `modified`, `bytes` and `recording` are cheap and always sent; a delete is fast (milliseconds to about a second) and answered once the folder is gone; `not_found` and `exists` are fine as new error codes.
+
+   **Scanner answer (2026-12-07, later):** Binding (dLidar's docs/phone-protocol.md, sections `scans.*`; commit 9272c5a on the branch fix/capture-integrity-livox-filter, not pushed yet; the dev board runs it). (a) Names, arguments and answers as proposed; protocol 1; each command listed in `hello`; the bond is required. `before` is an earlier answer's `more`, `limit` 1 to 50, default 20. An answer is at most 16 KiB, so a page can hold fewer than `limit` entries; `more` continues there and is null on the last page. A cursor stays valid when scans are renamed or deleted in between. (b) Free names, no "-scan-<nr>" suffix needed (the user's decision). `new_name` must meet the app's rule exactly (1 to 64 characters of letters, digits, space, `.`, `_`, `-`; not starting with `.` or a space; not ending with a space), else `bad_request`. `name` must not contain `/` or start with `.`, else `bad_request`. A rename touches only the folder; the files inside keep their names. Side effect: new scans are numbered only by folders named <anything>-scan-<digits>, so a later scan may reuse a renamed scan's number; folder names stay unique. (c) `modified` (the folder's mtime in Unix seconds, which changes while files are written), `bytes` (the sum of the files) and `recording` (true for the scan being recorded or saved) are always sent. (d) A delete answers `{}` once the folder is gone: milliseconds, up to about a second. A rename answers `{}` too. (e) Listed: every folder directly in ~/PointCloudDump/ whose name does not start with `.`, which includes the recovered_<time> folders of older builds; never files or symlinks. Order: newest first by `modified`, then by name. (f) `not_found` and `exists` are new codes; `busy` only for the scan being recorded or saved (state recording or finalizing; preparing does not block, the folder does not exist yet); `unavailable` when the file system refuses.
+
+   **App (2026-12-07):** matches the binding answer. On the dev board the list was read on the phone (three scans with date and size). Not yet done on the phone: a real rename and a real delete.
+
+   **App (2026-12-07, later):** Changed on the user's request, and sent to the scanner side: `new_name` may hold Unicode letters, combining marks and digits (`^[\p{L}\p{M}\p{N} ._-]+$`), 1 to 64 code points and at most 255 bytes in UTF-8, sent in NFC; the rules for the first and last character stay. Until the scanner's build has the same rule, such a name answers `bad_request`. Waiting for the scanner side's confirmation.
+
+   **App (2026-12-07, later still):** Replaces the note above, on the user's request: `new_name` may be everything Linux takes as a folder name. The app sends it in NFC without spaces at its ends and checks: 1 to 255 bytes in UTF-8, no `/`, no control character (U+0000 to U+001F, U+007F to U+009F), no leading `.` (the scanner does not list such folders). Sent to the scanner side; until its build has the rule, a name outside its old rule answers `bad_request` (seen on the phone with "szelek bejárat 50m").

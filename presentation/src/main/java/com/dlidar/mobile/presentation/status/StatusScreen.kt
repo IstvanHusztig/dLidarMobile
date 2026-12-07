@@ -27,12 +27,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.dlidar.mobile.domain.model.WifiState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -92,10 +94,12 @@ fun StatusScreen(
 ) {
     var tab by rememberSaveable { mutableStateOf(StatusTab.Device) }
     val shutdown = state.shutdown
+    val delete = state.scans?.delete
+    val rename = state.scans?.rename
     Box {
         Scaffold(
             // Under the shutdown overlay the screen is not there for TalkBack either.
-            modifier = if (shutdown != null) Modifier.clearAndSetSemantics {} else Modifier,
+            modifier = if (shutdown != null || delete != null || rename != null) Modifier.clearAndSetSemantics {} else Modifier,
             topBar = {
                 TopAppBar(
                     // Tall enough for Shutdown and Disconnect, one above the other.
@@ -166,6 +170,7 @@ fun StatusScreen(
                             val canRefresh = state.isLive && !state.updateAppRequired && !state.updateScannerRequired && !state.notAnswering
                             RecordingCard(state.status, state.freeBytes, state.isLive, onRefresh = { onAction(StatusAction.Refresh) }.takeIf { canRefresh })
                         }
+                        state.scans?.takeIf { state.isLive }?.let { scans -> item { ScansCard(scans, onAction) } }
                         state.summary?.let { summary -> item { SummaryCard(summary) } }
                     }
                     StatusTab.Info -> TabList {
@@ -178,7 +183,11 @@ fun StatusScreen(
                 }
             }
         }
-        if (shutdown != null) ShutdownOverlay(shutdown, onAction)
+        when {
+            shutdown != null -> ShutdownOverlay(shutdown, onAction)
+            delete != null -> DeleteOverlay(delete, onAction)
+            rename != null -> RenameOverlay(rename, onAction)
+        }
     }
 }
 
@@ -188,10 +197,40 @@ fun StatusScreen(
  */
 @Composable
 private fun ShutdownOverlay(shutdown: StatusUiState.Shutdown, onAction: (StatusAction) -> Unit) {
+    OverlayCard {
+        when (shutdown) {
+            is StatusUiState.Shutdown.Countdown -> {
+                Text(stringResource(R.string.shutdown_countdown), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.shutdown_seconds, shutdown.secondsLeft),
+                    style = MaterialTheme.typography.displayLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Button(onClick = { onAction(StatusAction.CancelShutdown) }) { Text(stringResource(R.string.action_cancel)) }
+            }
+            StatusUiState.Shutdown.Sending ->
+                Text(stringResource(R.string.shutdown_sending), style = MaterialTheme.typography.titleMedium)
+            StatusUiState.Shutdown.Done -> {
+                Text(stringResource(R.string.shutdown_done), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.shutdown_done_hint), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                // The connection is closed already; this leaves for the connect screen.
+                Button(onClick = { onAction(StatusAction.Disconnect) }) { Text(stringResource(R.string.action_close)) }
+            }
+        }
+    }
+}
+
+/**
+ * The scrim over the whole screen, which takes every touch, with a card in its middle. [announce]
+ * reads changes of the card out, as a countdown needs; not for a card the user types in.
+ */
+@Composable
+internal fun OverlayCard(announce: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.7f))
+            .imePadding()
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) awaitPointerEvent().changes.forEach { it.consume() }
@@ -204,30 +243,11 @@ private fun ShutdownOverlay(shutdown: StatusUiState.Shutdown, onAction: (StatusA
             modifier = Modifier.padding(horizontal = 32.dp),
         ) {
             Column(
-                Modifier.padding(horizontal = 32.dp, vertical = 24.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                Modifier.padding(horizontal = 32.dp, vertical = 24.dp).semantics { if (announce) liveRegion = LiveRegionMode.Polite },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (shutdown) {
-                    is StatusUiState.Shutdown.Countdown -> {
-                        Text(stringResource(R.string.shutdown_countdown), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            stringResource(R.string.shutdown_seconds, shutdown.secondsLeft),
-                            style = MaterialTheme.typography.displayLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Button(onClick = { onAction(StatusAction.CancelShutdown) }) { Text(stringResource(R.string.action_cancel)) }
-                    }
-                    StatusUiState.Shutdown.Sending ->
-                        Text(stringResource(R.string.shutdown_sending), style = MaterialTheme.typography.titleMedium)
-                    StatusUiState.Shutdown.Done -> {
-                        Text(stringResource(R.string.shutdown_done), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.shutdown_done_hint), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                        // The connection is closed already; this leaves for the connect screen.
-                        Button(onClick = { onAction(StatusAction.Disconnect) }) { Text(stringResource(R.string.action_close)) }
-                    }
-                }
-            }
+                content = content,
+            )
         }
     }
 }
@@ -382,7 +402,7 @@ private fun commandFailureText(failure: StatusUiState.CommandFailure): String = 
 @Composable
 private fun RecordingCard(status: ScannerStatus?, freeBytes: Long?, isLive: Boolean, onRefresh: (() -> Unit)?) {
     val waiting = stringResource(R.string.value_waiting)
-    InfoCard(stringResource(R.string.section_recording), action = onRefresh?.let { { RefreshButton(it) } }) {
+    InfoCard(stringResource(R.string.section_recording), action = onRefresh?.let { { RefreshButton(onClick = it) } }) {
         Field(stringResource(R.string.label_state), status?.state?.let { recordingStateLabel(it) } ?: waiting, emphasize = isLive)
         Field(stringResource(R.string.label_chunks), status?.chunks?.let(Formatters::count) ?: waiting)
         Field(stringResource(R.string.label_points), status?.points?.let(Formatters::count) ?: waiting)
@@ -447,7 +467,13 @@ private fun ScannerCard(state: StatusUiState) {
 }
 
 @Composable
-private fun InfoCard(title: String, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun InfoCard(
+    title: String,
+    action: (@Composable () -> Unit)? = null,
+    /** Fills the header between the title and [action]; needs [action]. */
+    center: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (action == null) {
@@ -455,7 +481,12 @@ private fun InfoCard(title: String, action: (@Composable () -> Unit)? = null, co
             } else {
                 // The button keeps its touch size, so this row is taller than a plain title.
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { SectionTitle(title) }
+                    if (center == null) {
+                        Box(Modifier.weight(1f)) { SectionTitle(title) }
+                    } else {
+                        SectionTitle(title)
+                        Box(Modifier.weight(1f).padding(start = 12.dp)) { center() }
+                    }
                     // Shifted by the button's own padding, so the icon lines up with the values below.
                     Box(Modifier.offset(x = 22.dp)) { action() }
                 }
@@ -484,8 +515,8 @@ private fun ThemeButton(darkTheme: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RefreshButton(onClick: () -> Unit) {
-    val refresh = stringResource(R.string.action_refresh)
+internal fun RefreshButton(description: String? = null, onClick: () -> Unit) {
+    val refresh = description ?: stringResource(R.string.action_refresh)
     TextButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = refresh }) {
         Text("⟳", style = MaterialTheme.typography.titleLarge)
     }

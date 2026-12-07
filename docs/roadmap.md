@@ -45,6 +45,10 @@ Each milestone names the scanner-side answers it needs (numbers refer to
   recording, refresh), Info (Bluetooth address, sensor, IP address, hostname from `info.get`,
   open question 37) and Diagnostics (scanner log; protocol traffic in debug builds), and a
   connection dot (green connected, amber connecting, gray otherwise).
+- **Built (2026-12-07):** a Scans card on the Device tab lists the scan folders, 10 a page
+  with a search, with rename and a delete behind a 5-second countdown (open question 39).
+  The list was read from the dev board on the phone; a real rename and delete are not yet
+  tested there.
 
 ## 7. Release
 - Release signing, CI (build and tests on every push), Play Store listing.

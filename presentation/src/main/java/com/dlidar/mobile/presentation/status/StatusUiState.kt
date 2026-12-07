@@ -53,6 +53,8 @@ data class StatusUiState(
     val shutdown: Shutdown? = null,
     /** The last shutdown got an error, no answer, or lost the link: the scanner may still be on. */
     val shutdownNotConfirmed: Boolean = false,
+    /** The Scans card; null while it is not shown. */
+    val scans: ScansUi? = null,
 ) {
     /** A start or stop the scanner refused, or that got no answer. */
     data class CommandFailure(val command: RecordingCommand, val error: DomainError)

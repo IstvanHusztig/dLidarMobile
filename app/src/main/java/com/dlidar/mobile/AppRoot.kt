@@ -28,6 +28,8 @@ import com.dlidar.mobile.presentation.connect.ConnectScreen
 import com.dlidar.mobile.presentation.connect.ConnectViewModel
 import com.dlidar.mobile.presentation.log.LogScreen
 import com.dlidar.mobile.presentation.log.LogViewModel
+import com.dlidar.mobile.presentation.status.DeleteStep
+import com.dlidar.mobile.presentation.status.ScanAction
 import com.dlidar.mobile.presentation.status.StatusAction
 import com.dlidar.mobile.presentation.status.StatusScreen
 import com.dlidar.mobile.presentation.status.StatusUiState
@@ -161,6 +163,7 @@ private fun StatusRoute(
             container.stopRecording,
             container.readScannerWifi,
             container.shutDownScanner,
+            container.scanUseCases,
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -181,6 +184,13 @@ private fun StatusRoute(
             StatusUiState.Shutdown.Sending, null -> Unit
         }
     }
+    // The same for a scan's delete: Back cancels the countdown and does nothing once it is sent.
+    val delete = state.scans?.delete
+    BackHandler(enabled = delete != null) {
+        if (delete is DeleteStep.Countdown) onAction(ScanAction.CancelDelete)
+    }
+    // Back closes the rename; while it is being sent the action does nothing.
+    BackHandler(enabled = state.scans?.rename != null) { onAction(ScanAction.CancelRename) }
 
     StatusScreen(
         state,

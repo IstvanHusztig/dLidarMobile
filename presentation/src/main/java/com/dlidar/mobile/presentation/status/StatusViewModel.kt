@@ -36,6 +36,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
+/** App choice: how long a shutdown or a scan's delete can be cancelled before it is sent. */
+internal const val COUNTDOWN_SECONDS = 5
+
 class StatusViewModel(
     private val observeScanner: ObserveScanner,
     private val refreshStatus: RefreshStatus,
@@ -46,6 +49,7 @@ class StatusViewModel(
     private val stopRecording: StopRecording,
     private val readScannerWifi: ReadScannerWifi,
     private val shutDownScanner: ShutDownScanner,
+    scanUseCases: ScanUseCases,
 ) : ViewModel() {
 
     private val refreshError = MutableStateFlow<DomainError?>(null)
@@ -60,15 +64,16 @@ class StatusViewModel(
     private val shutdownNotConfirmed = MutableStateFlow(false)
     /** The countdown and the request after it. */
     private var shutdownJob: Job? = null
+    private val scans = ScansController(viewModelScope, observeScanner, scanUseCases, shutdownActive = { shutdown.value != null })
 
     val state: StateFlow<StatusUiState> = combine(
         observeScanner(),
         refreshError,
         combine(sending, commandFailure, ::Pair),
         wifi,
-        combine(shutdown, shutdownNotConfirmed, ::Pair),
-    ) { snapshot, error, (busy, failure), wifiRead, (shutdownStep, notConfirmed) ->
-        StatusUiState.from(snapshot, error, busy, failure, wifiRead, shutdownStep, notConfirmed)
+        combine(shutdown, shutdownNotConfirmed, scans.ui, ::Triple),
+    ) { snapshot, error, (busy, failure), wifiRead, (shutdownStep, notConfirmed, scansUi) ->
+        StatusUiState.from(snapshot, error, busy, failure, wifiRead, shutdownStep, notConfirmed).copy(scans = scansUi)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, StatusUiState.from(observeScanner().value))
 
     init {
@@ -109,6 +114,7 @@ class StatusViewModel(
                 shutdownJob?.cancel()
                 shutdown.value = null
                 shutdownNotConfirmed.value = false
+                scans.reset()
                 disconnectScanner()
             }
             is StatusAction.DismissWarning -> dismissWarning(action.warningId)
@@ -116,6 +122,7 @@ class StatusViewModel(
             StatusAction.StopRecording -> send(RecordingCommand.Stop) { stopRecording() }
             StatusAction.ShutDown -> startShutdown()
             StatusAction.CancelShutdown -> cancelCountdown()
+            is ScanAction -> scans.onAction(action)
         }
     }
 
@@ -124,7 +131,7 @@ class StatusViewModel(
      * [cancelCountdown] stops it; after that the request runs to its answer.
      */
     private fun startShutdown() {
-        if (shutdown.value != null || !StatusUiState.from(observeScanner().value).canShutDown) return
+        if (shutdown.value != null || scans.busy || !StatusUiState.from(observeScanner().value).canShutDown) return
         shutdownNotConfirmed.value = false
         shutdown.value = Shutdown.Countdown(COUNTDOWN_SECONDS)
         shutdownJob = viewModelScope.launch {
@@ -190,8 +197,5 @@ class StatusViewModel(
     private companion object {
         /** App choice: how long the buttons wait for the state event after an accepted command. */
         val STATE_WAIT = 5.seconds
-
-        /** App choice: how long a shutdown can be cancelled before it is sent. */
-        const val COUNTDOWN_SECONDS = 5
     }
 }

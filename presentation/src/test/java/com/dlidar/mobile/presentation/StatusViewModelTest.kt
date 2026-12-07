@@ -3,6 +3,11 @@ package com.dlidar.mobile.presentation
 import com.dlidar.mobile.data.protocol.session.DefaultProtocolSessionFactory
 import com.dlidar.mobile.data.scanner.ScannerRepositoryImpl
 import com.dlidar.mobile.data.scanner.power.ScannerPowerImpl
+import com.dlidar.mobile.data.scanner.scans.ScannerScansImpl
+import com.dlidar.mobile.domain.usecase.DeleteScan
+import com.dlidar.mobile.domain.usecase.ListScans
+import com.dlidar.mobile.domain.usecase.RenameScan
+import com.dlidar.mobile.presentation.status.ScanUseCases
 import com.dlidar.mobile.data.scanner.wifi.ScannerWifiImpl
 import com.dlidar.mobile.domain.model.Compatibility
 import com.dlidar.mobile.domain.model.ConnectionState
@@ -73,6 +78,7 @@ class StatusViewModelTest {
             StopRecording(repository),
             ReadScannerWifi(ScannerWifiImpl(repository)),
             ShutDownScanner(ScannerPowerImpl(repository), repository),
+            ScannerScansImpl(repository).let { ScanUseCases(ListScans(it), RenameScan(it), DeleteScan(it)) },
         )
         repository.connect(ScannerCandidate("AA:BB", "dLidar", -50))
         runCurrent()

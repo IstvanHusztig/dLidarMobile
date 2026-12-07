@@ -30,7 +30,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * Plays the scanner's side of the link, following protocol v1: it reassembles written pieces,
  * answers hello, status.get (with the recording's warnings and the last summary), info.get,
- * recording.start, recording.stop, wifi.connect, wifi.status, log.get and system.shutdown (only when hello lists them,
+ * recording.start, recording.stop, wifi.connect, wifi.status, log.get, system.shutdown and the scans commands (only when hello lists them,
  * as an older scanner answers unknown_command), numbers events from 1 per connection, and splits
  * everything it sends into notifications of at most MTU-3 bytes, each message starting in a
  * fresh notification.
@@ -192,6 +192,12 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
     fun changeStatus(newStatus: FakeStatus) {
         // Spec: the warning list is emptied when a recording starts.
         if (newStatus.state == "preparing" && status.state != "preparing") recentWarnings.clear()
+        // Spec: the new scan's folder exists once the recording runs, not while it is prepared;
+        // it is marked until the recording is saved.
+        if (newStatus.state == "recording" && status.state != "recording") {
+            scans.add(0, FakeScan("new-scan-${scans.size + 1}", recording = true))
+        }
+        if (newStatus.state == "idle") scans.replaceAll { it.copy(recording = false) }
         status = newStatus
         emitEvent("state", newStatus.toStateEvent())
     }
@@ -309,6 +315,9 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
             "recording.stop" -> if (lists(cmd)) recordingStop(id) else respondError(id, "unknown_command", "unknown command")
             "log.get" -> if (lists(cmd)) logGet(id, request["args"] as? JsonObject) else respondError(id, "unknown_command", "unknown command")
             "system.shutdown" -> if (lists(cmd)) systemShutdown(id) else respondError(id, "unknown_command", "unknown command")
+            "scans.list" -> if (lists(cmd)) scansList(id, request["args"] as? JsonObject) else respondError(id, "unknown_command", "unknown command")
+            "scans.rename" -> if (lists(cmd)) scansRename(id, request["args"] as? JsonObject) else respondError(id, "unknown_command", "unknown command")
+            "scans.delete" -> if (lists(cmd)) scansDelete(id, request["args"] as? JsonObject) else respondError(id, "unknown_command", "unknown command")
             else -> respondError(id, "unknown_command", "unknown command")
         }
     }
@@ -451,6 +460,78 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         }
     }
 
+    /** The scan folders, newest first (open question 39). */
+    val scans: MutableList<FakeScan> = mutableListOf()
+
+    /** The most scans one scans.list answer holds, whatever the request asks. */
+    var scansPerAnswer = 50
+
+    private fun scanArg(args: JsonObject?, key: String): String? = (args?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private fun scansList(id: JsonElement, args: JsonObject?) {
+        val before = args?.get("before")
+        val limit = args?.get("limit")
+        val start = if (before == null) 0 else scanArg(args, "before")?.removePrefix("i=")?.toIntOrNull()?.takeIf { it in 0..scans.size }
+        val limitValue = (limit as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toIntOrNull()
+        if (start == null || (limit != null && (limitValue == null || limitValue !in 1..50))) {
+            violations += "bad scans.list: $args"
+            return respondError(id, "bad_request", "bad scans.list arguments")
+        }
+        val end = minOf(scans.size, start + minOf(limitValue ?: 20, scansPerAnswer))
+        respond(id, buildJsonObject {
+            put("scans", buildJsonArray {
+                scans.subList(start, end).forEach { scan ->
+                    add(buildJsonObject {
+                        put("name", scan.name)
+                        put("modified", scan.modified)
+                        put("bytes", scan.bytes)
+                        put("recording", scan.recording)
+                    })
+                }
+            })
+            put("more", if (end < scans.size) "i=$end" else null)
+        })
+    }
+
+    private fun nameAllowed(name: String) = name.isNotEmpty() && '/' !in name && name != ".." && name != "."
+
+    private fun scansRename(id: JsonElement, args: JsonObject?) {
+        val name = scanArg(args, "name")
+        val newName = scanArg(args, "new_name")
+        if (name == null || newName == null) {
+            violations += "bad scans.rename: $args"
+            return respondError(id, "bad_request", "name and new_name must be strings")
+        }
+        val index = scans.indexOfFirst { it.name == name }
+        when {
+            index < 0 -> respondError(id, "not_found", "no such scan")
+            !nameAllowed(newName) -> respondError(id, "bad_request", "this name is not allowed")
+            scans.any { it.name == newName } -> respondError(id, "exists", "a scan with this name exists")
+            scans[index].recording -> respondError(id, "busy", "this scan is being recorded")
+            else -> {
+                scans[index] = scans[index].copy(name = newName)
+                respond(id, JsonObject(emptyMap()))
+            }
+        }
+    }
+
+    private fun scansDelete(id: JsonElement, args: JsonObject?) {
+        val name = scanArg(args, "name")
+        if (name == null) {
+            violations += "bad scans.delete: $args"
+            return respondError(id, "bad_request", "name must be a string")
+        }
+        val scan = scans.firstOrNull { it.name == name }
+        when {
+            scan == null -> respondError(id, "not_found", "no such scan")
+            scan.recording -> respondError(id, "busy", "this scan is being recorded")
+            else -> {
+                scans.remove(scan)
+                respond(id, JsonObject(emptyMap()))
+            }
+        }
+    }
+
     /** dLidar restarts: the link drops, a running join is gone, and `last` is forgotten. */
     fun restart() {
         shuttingDown = false
@@ -588,8 +669,11 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         /** Spec: status.get lists the 16 newest warnings. */
         const val MAX_STATUS_WARNINGS = 16
 
-        val CURRENT_COMMANDS =
+        /** The commands of a scanner from before the scan list. */
+        val SHUTDOWN_COMMANDS =
             listOf("hello", "status.get", "info.get", "recording.start", "recording.stop", "wifi.connect", "wifi.status", "log.get", "system.shutdown")
+
+        val CURRENT_COMMANDS = SHUTDOWN_COMMANDS + listOf("scans.list", "scans.rename", "scans.delete")
 
         /** The commands of a scanner from before system.shutdown. */
         val LOG_COMMANDS = listOf("hello", "status.get", "info.get", "recording.start", "recording.stop", "wifi.connect", "wifi.status", "log.get")
@@ -604,6 +688,9 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         private val DOCUMENTED_ARGS = mapOf(
             "wifi.connect" to setOf("ssid", "security", "psk"),
             "log.get" to setOf("before", "limit", "level"),
+            "scans.list" to setOf("before", "limit"),
+            "scans.rename" to setOf("name", "new_name"),
+            "scans.delete" to setOf("name"),
         )
 
         /** Spec: levels from lowest to highest. */
@@ -626,3 +713,6 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         }
     }
 }
+
+/** A scan folder on the fake scanner. */
+data class FakeScan(val name: String, val modified: Long = 1_765_000_000, val bytes: Long = 1_000_000, val recording: Boolean = false)

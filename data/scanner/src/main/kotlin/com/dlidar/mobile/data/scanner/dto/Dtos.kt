@@ -120,3 +120,19 @@ internal data class SummaryDto(
     @SerialName("imu_out") val imuOut: Long,
     @SerialName("lost_samples") val lostSamples: Long,
 )
+
+/** The answer to scans.list (open question 39). */
+@Serializable
+internal data class ScanListDto(
+    val scans: List<ScanDto>,
+    val more: String? = null,
+)
+
+/** [modified] is Unix seconds from the Pi's clock. */
+@Serializable
+internal data class ScanDto(
+    val name: String,
+    val modified: Long? = null,
+    val bytes: Long? = null,
+    val recording: Boolean = false,
+)

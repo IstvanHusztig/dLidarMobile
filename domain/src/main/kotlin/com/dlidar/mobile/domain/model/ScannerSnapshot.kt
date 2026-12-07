@@ -16,6 +16,12 @@ data class ScannerSnapshot(
     val canReadLog: Boolean = false,
     /** True when this connection's hello listed system.shutdown. */
     val canShutDown: Boolean = false,
+    /** True when this connection's hello listed scans.list. */
+    val canListScans: Boolean = false,
+    /** True when this connection's hello listed scans.rename. */
+    val canRenameScans: Boolean = false,
+    /** True when this connection's hello listed scans.delete. */
+    val canDeleteScans: Boolean = false,
     val status: ScannerStatus? = null,
     /** Free storage in bytes; null when the scanner does not know it or has not said yet. */
     val freeBytes: Long? = null,
