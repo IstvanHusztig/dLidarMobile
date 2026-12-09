@@ -4,9 +4,13 @@ package com.dlidar.mobile.data.scanner
 
 import com.dlidar.mobile.data.protocol.session.DefaultProtocolSessionFactory
 import com.dlidar.mobile.data.scanner.scans.ScannerScansImpl
+import com.dlidar.mobile.domain.model.PassageSpan
 import com.dlidar.mobile.domain.model.Scan
+import com.dlidar.mobile.domain.model.ScanEvent
 import com.dlidar.mobile.domain.model.ScanPage
+import com.dlidar.mobile.domain.model.ScanReport
 import com.dlidar.mobile.domain.model.ScannerCandidate
+import com.dlidar.mobile.domain.model.WarningKind
 import com.dlidar.mobile.domain.result.DomainError
 import com.dlidar.mobile.domain.result.Outcome
 import com.dlidar.mobile.testing.FakeScan
@@ -95,7 +99,57 @@ class ScansTest {
         assertEquals(Outcome.Failed(DomainError.NotSupported), scans.list())
         assertEquals(Outcome.Failed(DomainError.NotSupported), scans.rename("a-scan-1", "x"))
         assertEquals(Outcome.Failed(DomainError.NotSupported), scans.delete("a-scan-1"))
-        assertEquals(0, sent("scans.list") + sent("scans.rename") + sent("scans.delete"))
+        assertEquals(Outcome.Failed(DomainError.NotSupported), scans.summary("a-scan-1"))
+        assertEquals(0, sent("scans.list") + sent("scans.rename") + sent("scans.delete") + sent("scans.summary"))
+    }
+
+    @Test
+    fun `a scan summary carries its timed warnings, errors and blind passages`() = runTest {
+        fake.scanSummaries["c-scan-3"] = FakeScanner.scanSummary(
+            decision = "sensor stamps accepted",
+            events = listOf(
+                FakeScanner.scanEvent(null, "warning", "storage_slow", "The USB drive is slow."),
+                FakeScanner.scanEvent(30.0, "warning", "blind_passage", "WARNING: blind passage", FakeScanner.savedPassage(30.0, 11.0, "recording_end")),
+                FakeScanner.scanEvent(41.5, "error", "sensor_fault", "ERROR: the sensor reports a fault"),
+                FakeScanner.scanEvent(50.0, "warning", "new_kind", "Something new."),
+            ),
+            truncated = 40,
+        )
+        val (repository, scans) = connected()
+        assertTrue(repository.snapshot.value.canReadScanSummary)
+
+        val report = (scans.summary("c-scan-3") as Outcome.Ok<ScanReport>).value
+        assertEquals("sensor stamps accepted", report.summary?.decision)
+        assertTrue(report.eventsRecorded)
+        assertEquals(40, report.leftOut)
+        assertEquals(
+            listOf(
+                ScanEvent(null, false, WarningKind.StorageSlow, "The USB drive is slow."),
+                ScanEvent(30.0, false, WarningKind.BlindPassage, "WARNING: blind passage", PassageSpan(30.0, 11.0, endedWithRecording = true)),
+                ScanEvent(41.5, true, WarningKind.SensorFault, "ERROR: the sensor reports a fault"),
+                ScanEvent(50.0, false, WarningKind.Unknown("new_kind"), "Something new."),
+            ),
+            report.events,
+        )
+        assertEquals(listOf("c-scan-3"), fake.summaryRequests)
+    }
+
+    @Test
+    fun `a scan summary without summary, from an older scan, or not to be read`() = runTest {
+        fake.scanSummaries["c-scan-3"] = FakeScanner.scanSummary(
+            decision = null,
+            events = listOf(FakeScanner.scanEvent(12.0, "warning", "blind_passage", "WARNING: blind passage", FakeScanner.savedPassage(12.0, null))),
+            eventsRecorded = false,
+        )
+        val (_, scans) = connected()
+
+        val report = (scans.summary("c-scan-3") as Outcome.Ok<ScanReport>).value
+        assertEquals(null, report.summary)
+        assertFalse(report.eventsRecorded)
+        assertEquals(0, report.leftOut)
+        assertEquals(PassageSpan(12.0, null, endedWithRecording = false), report.events.single().passage)
+        assertEquals(Outcome.Failed(DomainError.Busy), scans.summary("b-scan-2"))
+        assertEquals("not_found", remote(scans.summary("gone")))
     }
 
     @Test

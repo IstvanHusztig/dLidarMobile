@@ -49,8 +49,8 @@ Each milestone names the scanner-side answers it needs (numbers refer to
   with a search, with rename and a delete behind a 5-second countdown (open question 39).
   The list was read from the dev board on the phone; a real rename and delete are not yet
   tested there.
-- **Built (2026-12-09):** the Scans card's pages are replaced by a list at most ten rows tall,
-  moved only by a slider at its right edge (a swipe scrolls the screen). A tap selects a scan,
+- **Built (2026-12-09):** the Scans card moved to a new Scans tab; its pages are replaced by a
+  list at most six rows tall that scrolls by swipe, without a scrollbar. A tap selects a scan,
   the newest by default. The Summary card follows the selection once the scanner has
   `scans.summary` (open question 40; dLidar's change scans-summary awaits approval).
 
@@ -61,3 +61,5 @@ Each milestone names the scanner-side answers it needs (numbers refer to
   places (true black, white text, bright accents), light with the same contrast; a sun/moon
   button switches them, the choice is kept, and until then the phone's dark mode is followed.
 - Test on several phones and Android versions (8 to the latest).
+
+- **Built (2026-12-09):** the phone vibrates once for each new blind passage and each new sensor fault (dLidar's sensor_fault warning), on any screen; a status read or a reconnect does not repeat it.

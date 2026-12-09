@@ -23,6 +23,7 @@ internal sealed interface ScannerInput {
         val scansList: Boolean = false,
         val scansRename: Boolean = false,
         val scansDelete: Boolean = false,
+        val scansSummary: Boolean = false,
     ) : ScannerInput
     /**
      * The answer to status.get. [warnings] is the scanner's whole list (already without the ones

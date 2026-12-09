@@ -3,34 +3,41 @@ package com.dlidar.mobile.presentation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
-import com.dlidar.mobile.presentation.status.SCAN_SLIDER_TAG
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import com.dlidar.mobile.domain.model.ConnectionState
+import com.dlidar.mobile.domain.model.PassageSpan
 import com.dlidar.mobile.domain.model.RecordingState
+import com.dlidar.mobile.domain.model.RecordingSummary
+import com.dlidar.mobile.domain.model.ScanEvent
 import com.dlidar.mobile.domain.model.ScanNameProblem
+import com.dlidar.mobile.domain.model.ScanReport
 import com.dlidar.mobile.domain.model.ScannerStatus
+import com.dlidar.mobile.domain.model.WarningKind
 import com.dlidar.mobile.presentation.status.DeleteStep
 import com.dlidar.mobile.presentation.status.RenameUi
+import com.dlidar.mobile.presentation.status.SCAN_LIST_TAG
 import com.dlidar.mobile.presentation.status.ScanAction
+import com.dlidar.mobile.presentation.status.ScanReportUi
 import com.dlidar.mobile.presentation.status.ScanRow
 import com.dlidar.mobile.presentation.status.ScansUi
 import com.dlidar.mobile.presentation.status.StatusAction
@@ -124,8 +131,8 @@ class ScansCardTest {
         compose.setContent { StatusScreen(state(scans), onAction = { actions += it }) }
         openScansTab()
 
-        // Three scans fit: the list is only as tall as they are, and the slider is still there.
-        val area = compose.onNodeWithTag(SCAN_SLIDER_TAG).fetchSemanticsNode().boundsInRoot.height
+        // Three scans fit: the list is only as tall as they are.
+        val area = compose.onNodeWithTag(SCAN_LIST_TAG).fetchSemanticsNode().boundsInRoot.height
         val first = compose.onNodeWithText("c-scan-3").fetchSemanticsNode().boundsInRoot.height
         assertTrue(area < first * 4)
         // In the header, beside the title.
@@ -147,32 +154,24 @@ class ScansCardTest {
     )
 
     @Test
-    fun `the list is at most five rows tall, and a swipe or the slider moves it`() {
+    fun `the list is at most six rows tall, and a swipe scrolls it`() {
         compose.setContent { StatusScreen(state(many), onAction = {}) }
         openScansTab()
 
         compose.onNodeWithText("x-scan-25").assertIsDisplayed()
         compose.onNodeWithText("x-scan-01").assertIsNotDisplayed()
-        // Five rows: the area is about five times the first row, with its dividers.
-        val area = compose.onNodeWithTag(SCAN_SLIDER_TAG).fetchSemanticsNode().boundsInRoot.height
+        // Six rows: the area is about six times the first row, with its dividers; no scrollbar.
+        val area = compose.onNodeWithTag(SCAN_LIST_TAG).fetchSemanticsNode().boundsInRoot.height
         val first = compose.onNodeWithText("x-scan-25").fetchSemanticsNode().boundsInRoot.height
-        assertTrue(area > first * 4 && area < first * 6)
-        compose.onNodeWithText("x-scan-20").assertIsNotDisplayed()
+        assertTrue(area > first * 5 && area < first * 7)
+        compose.onNodeWithText("x-scan-19").assertIsNotDisplayed()
+        compose.onNodeWithContentDescription("Scroll the scans").assertDoesNotExist()
 
-        // A swipe over the list moves it.
+        // A swipe over the list scrolls it, and back.
         compose.onNodeWithText("x-scan-23").performTouchInput { swipeUp() }
         compose.onNodeWithText("x-scan-25").assertIsNotDisplayed()
-        compose.onNodeWithTag(SCAN_SLIDER_TAG).performTouchInput { swipeUp() }
+        compose.onNodeWithTag(SCAN_LIST_TAG).performTouchInput { swipeDown() }
         compose.onNodeWithText("x-scan-25").assertIsDisplayed()
-
-        // Dragging the thumb to the bottom shows the oldest scans.
-        compose.onNodeWithTag(SCAN_SLIDER_TAG).performTouchInput {
-            down(Offset(centerX, 1f))
-            moveTo(Offset(centerX, height * 3f))
-            up()
-        }
-        compose.onNodeWithText("x-scan-01").assertIsDisplayed()
-        compose.onNodeWithText("x-scan-25").assertIsNotDisplayed()
     }
 
     @Test
@@ -241,5 +240,77 @@ class ScansCardTest {
         scans = list.copy(delete = DeleteStep.Sending("a-scan-1"))
         compose.onNodeWithText("Deleting…").assertIsDisplayed()
         compose.onNodeWithText("Cancel").assertDoesNotExist()
+    }
+
+    private fun withReport(report: ScanReportUi) =
+        state(list.copy(selected = "b-scan-2", newest = "c-scan-3", report = report))
+
+    private fun recorded(events: List<ScanEvent>, eventsRecorded: Boolean = true, leftOut: Int = 0, decision: String? = "sensor stamps accepted") =
+        ScanReportUi.Shown(
+            ScanReport(
+                summary = decision?.let { RecordingSummary("sensor", it, 6934, 6934, 3, Instant.EPOCH) },
+                events = events,
+                eventsRecorded = eventsRecorded,
+                leftOut = leftOut,
+            ),
+        )
+
+    @Test
+    fun `the summary lists the scan's timed warnings, errors and blind passages, without technical counts`() {
+        val report = recorded(
+            listOf(
+                ScanEvent(40.0, false, WarningKind.StorageSlow, "The USB drive is slow."),
+                ScanEvent(72.0, false, WarningKind.BlindPassage, "WARNING: blind passage", PassageSpan(72.0, 18.0, endedWithRecording = false)),
+                ScanEvent(95.0, true, WarningKind.SensorFault, "ERROR: the sensor reports a fault"),
+                ScanEvent(120.0, false, WarningKind.BlindPassage, "WARNING: blind passage", PassageSpan(120.0, null, endedWithRecording = false)),
+            ),
+            leftOut = 40,
+        )
+        compose.setContent { StatusScreen(withReport(report), onAction = {}) }
+        openScansTab()
+
+        compose.onNodeWithText("Summary: b-scan-2").assertIsDisplayed()
+        compose.onNodeWithText("sensor stamps accepted").assertExists()
+        compose.onNodeWithText("0:40").assertExists()
+        compose.onNodeWithText("The USB drive is slow.").assertExists()
+        compose.onNodeWithText("1:12–1:30").assertExists()
+        compose.onNodeWithText("Error: ERROR: the sensor reports a fault").assertExists()
+        compose.onNodeWithText("from 2:00, end unknown").assertExists()
+        compose.onAllNodesWithText("Blind passage").assertCountEquals(2)
+        compose.onNodeWithText("40 more warnings or errors were raised.").assertExists()
+        // Only for debugging: the IMU mode, its counts and lost samples stay in the scanner's log.
+        compose.onNodeWithText("6934", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("IMU", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("No warnings or errors during this recording.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a clean scan says so, an older scan says its warnings are not known`() {
+        var report by mutableStateOf(recorded(emptyList()))
+        compose.setContent { StatusScreen(withReport(report), onAction = {}) }
+        openScansTab()
+        compose.onNodeWithText("No warnings or errors during this recording.").assertExists()
+
+        report = recorded(emptyList(), eventsRecorded = false, decision = null)
+        compose.onNodeWithText("The scanner reports no summary for this scan.").assertExists()
+        compose.onNodeWithText("This scan was made before the scanner kept its warnings and errors, so they are not known.").assertExists()
+        compose.onNodeWithText("No warnings or errors during this recording.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `reading, being recorded and a failed read each say so, and a failed read can be retried`() {
+        val actions = mutableListOf<StatusAction>()
+        var report by mutableStateOf<ScanReportUi>(ScanReportUi.Reading)
+        compose.setContent { StatusScreen(withReport(report), onAction = { actions += it }) }
+        openScansTab()
+        compose.onNodeWithText("Reading this scan's summary…").assertExists()
+
+        report = ScanReportUi.BeingRecorded
+        compose.onNodeWithText("This scan is being recorded; its summary comes when it is saved.").assertExists()
+
+        report = ScanReportUi.Failed
+        compose.onNodeWithText("The summary could not be read.").assertExists()
+        compose.onNodeWithText("Read again").performClick()
+        assertEquals(listOf<StatusAction>(ScanAction.RetrySummary), actions.toList())
     }
 }

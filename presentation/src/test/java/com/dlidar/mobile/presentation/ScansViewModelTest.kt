@@ -15,12 +15,14 @@ import com.dlidar.mobile.domain.usecase.ListScans
 import com.dlidar.mobile.domain.usecase.ObserveScanner
 import com.dlidar.mobile.domain.usecase.ReadScannerWifi
 import com.dlidar.mobile.domain.usecase.RefreshStatus
+import com.dlidar.mobile.domain.usecase.ReadScanSummary
 import com.dlidar.mobile.domain.usecase.RenameScan
 import com.dlidar.mobile.domain.usecase.ShutDownScanner
 import com.dlidar.mobile.domain.usecase.StartRecording
 import com.dlidar.mobile.domain.usecase.StopRecording
 import com.dlidar.mobile.presentation.status.DeleteStep
 import com.dlidar.mobile.presentation.status.ScanAction
+import com.dlidar.mobile.presentation.status.ScanReportUi
 import com.dlidar.mobile.presentation.status.ScanUseCases
 import com.dlidar.mobile.presentation.status.ScansUi
 import com.dlidar.mobile.presentation.status.StatusAction
@@ -81,7 +83,7 @@ class ScansViewModelTest {
             StopRecording(repository),
             ReadScannerWifi(ScannerWifiImpl(repository)),
             ShutDownScanner(ScannerPowerImpl(repository), repository),
-            ScannerScansImpl(repository).let { ScanUseCases(ListScans(it), RenameScan(it), DeleteScan(it)) },
+            ScannerScansImpl(repository).let { ScanUseCases(ListScans(it), RenameScan(it), DeleteScan(it), ReadScanSummary(it)) },
         )
         repository.connect(ScannerCandidate("AA:BB", "dLidar", -50))
         runCurrent()
@@ -205,6 +207,92 @@ class ScansViewModelTest {
         second(6)
         assertFalse("barn north" in viewModel.names)
         assertEquals(listOf(viewModel.names.first()), viewModel.selected)
+    }
+
+    private fun StatusViewModel.decision(): String? =
+        ((scans.report as? ScanReportUi.Shown)?.report?.summary?.decision)
+
+    @Test
+    fun `the selected scan's summary is read once per connection`() = runTest(dispatcher) {
+        fake.scanSummaries["b-scan-2"] = FakeScanner.emptyScanSummary("host aligned")
+        val viewModel = viewModel()
+        assertEquals("sensor stamps accepted", viewModel.decision())
+
+        viewModel.onAction(ScanAction.Select("b-scan-2"))
+        runCurrent()
+        assertEquals("host aligned", viewModel.decision())
+
+        // Back to a scan read before: nothing is sent.
+        viewModel.onAction(ScanAction.Select("c-scan-3"))
+        runCurrent()
+        assertEquals("sensor stamps accepted", viewModel.decision())
+        assertEquals(listOf("c-scan-3", "b-scan-2"), fake.summaryRequests)
+    }
+
+    @Test
+    fun `a scanner without scans summary shows the last recording, and nothing is sent for a selection`() = runTest(dispatcher) {
+        fake.hello = FakeScanner.defaultHello(commands = FakeScanner.SCANS_COMMANDS)
+        val viewModel = viewModel()
+        viewModel.onAction(ScanAction.Select("a-scan-1"))
+        runCurrent()
+
+        assertEquals(ScanReportUi.LastRecording, viewModel.scans.report)
+        assertEquals(0, sent("scans.summary"))
+    }
+
+    @Test
+    fun `the scan being recorded gets its summary once it is saved`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        fake.changeStatus(FakeStatus(state = "preparing"))
+        fake.changeStatus(FakeStatus(state = "recording"))
+        runCurrent()
+        val recording = viewModel.scans.items.first().name
+        assertEquals(recording, viewModel.scans.selected)
+        assertEquals(ScanReportUi.BeingRecorded, viewModel.scans.report)
+        assertFalse(recording in fake.summaryRequests)
+
+        fake.changeStatus(FakeStatus(state = "finalizing"))
+        fake.changeStatus(FakeStatus(state = "idle"))
+        runCurrent()
+        assertTrue(viewModel.scans.report is ScanReportUi.Shown)
+        assertEquals(1, fake.summaryRequests.count { it == recording })
+    }
+
+    @Test
+    fun `a scan the scanner is still saving is read again once the recording state moves`() = runTest(dispatcher) {
+        fake.scriptedErrors["scans.summary"] = ArrayDeque(listOf("busy"))
+        val viewModel = viewModel()
+        assertEquals(ScanReportUi.BeingRecorded, viewModel.scans.report)
+
+        // The save ends (here in error, which adds no scan): the summary is read again.
+        fake.changeStatus(FakeStatus(state = "error"))
+        runCurrent()
+        assertEquals("sensor stamps accepted", viewModel.decision())
+        assertEquals(2, sent("scans.summary"))
+    }
+
+    @Test
+    fun `a failed summary read says so, and read again reads it`() = runTest(dispatcher) {
+        fake.scriptedErrors["scans.summary"] = ArrayDeque(listOf("failed"))
+        val viewModel = viewModel()
+        assertEquals(ScanReportUi.Failed, viewModel.scans.report)
+
+        viewModel.onAction(ScanAction.RetrySummary)
+        runCurrent()
+        assertEquals("sensor stamps accepted", viewModel.decision())
+    }
+
+    @Test
+    fun `a renamed scan's summary is read under its new name`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onAction(ScanAction.StartRename("c-scan-3"))
+        viewModel.onAction(ScanAction.RenameTextChanged("barn"))
+        viewModel.onAction(ScanAction.ConfirmRename)
+        runCurrent()
+
+        assertEquals("barn", viewModel.scans.selected)
+        assertEquals(listOf("c-scan-3", "barn"), fake.summaryRequests)
+        assertTrue(viewModel.scans.report is ScanReportUi.Shown)
     }
 
     @Test

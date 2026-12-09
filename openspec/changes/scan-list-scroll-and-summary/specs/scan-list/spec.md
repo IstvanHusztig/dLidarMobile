@@ -15,27 +15,21 @@
 
 ### Requirement: A scrolling list of fixed height
 The Scans card SHALL list all scans to be shown (all scans, or the search result) in one list.
-The list area SHALL be as tall as the rows it shows, and at most five scan rows tall. A
-vertical slider, as tall as the list area, SHALL always be shown at its right edge. Its
-thumb size SHALL show what part of the list is visible, and its position SHALL show where.
-Dragging the thumb, or a swipe over the list, SHALL move the list. Once the list is at its
-end, a swipe SHALL go on to scroll the status screen. The card SHALL show no page controls.
+The list area SHALL be as tall as the rows it shows, and at most six scan rows tall. When more
+scans are shown, a swipe over the list SHALL scroll it; once the list is at its end, a swipe
+SHALL go on to scroll the status screen. The card SHALL show no scrollbar and no page controls.
 
 #### Scenario: Twenty-five scans
 - **WHEN** the scanner holds 25 scans
-- **THEN** the list area is five rows tall, shows the newest scans on top, and the slider's thumb is at the top
-
-#### Scenario: Dragging the slider
-- **WHEN** the user drags the slider's thumb to the bottom
-- **THEN** the list shows the oldest scans, and the rest of the status screen does not move
+- **THEN** the list area is six rows tall, shows the newest scans on top, and has no scrollbar
 
 #### Scenario: A swipe over the list
 - **WHEN** the user swipes upward over the list and it is not at its end
 - **THEN** the list moves and the status screen does not
 
-#### Scenario: Five scans or fewer
-- **WHEN** 5 scans or fewer are to be shown
-- **THEN** all are shown, the list area is only as tall as they are, and the slider's thumb fills its track
+#### Scenario: Six scans or fewer
+- **WHEN** 6 scans or fewer are to be shown
+- **THEN** all are shown and the list area is only as tall as they are
 
 #### Scenario: The list gets shorter
 - **WHEN** the list is scrolled to the end and a delete or a refresh makes it shorter

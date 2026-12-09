@@ -16,12 +16,13 @@ import com.dlidar.mobile.data.scanner.command.RECORDING_COMMANDS
 import com.dlidar.mobile.data.scanner.command.ScansDeleteCommand
 import com.dlidar.mobile.data.scanner.command.ScansListCommand
 import com.dlidar.mobile.data.scanner.command.ScansRenameCommand
+import com.dlidar.mobile.data.scanner.command.ScansSummaryCommand
 import com.dlidar.mobile.data.scanner.command.SystemShutdownCommand
 import com.dlidar.mobile.data.scanner.command.WIFI_COMMANDS
 import com.dlidar.mobile.domain.model.Compatibility
-import kotlinx.coroutines.delay
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 
 /**
  * What happens on every link up: hello first, because its answer decides compatibility and
@@ -67,6 +68,7 @@ internal class SessionHandshake(
                 scansList = ScansListCommand.NAME in commands,
                 scansRename = ScansRenameCommand.NAME in commands,
                 scansDelete = ScansDeleteCommand.NAME in commands,
+                scansSummary = ScansSummaryCommand.NAME in commands,
             ),
         )
         onReady()

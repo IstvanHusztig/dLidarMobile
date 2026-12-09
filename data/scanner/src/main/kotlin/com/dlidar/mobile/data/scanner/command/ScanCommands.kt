@@ -2,6 +2,7 @@ package com.dlidar.mobile.data.scanner.command
 
 import com.dlidar.mobile.data.protocol.command.ProtocolCommand
 import com.dlidar.mobile.data.scanner.dto.ScanListDto
+import com.dlidar.mobile.data.scanner.dto.ScanSummaryDto
 import com.dlidar.mobile.data.scanner.dto.ScannerJson
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -58,5 +59,18 @@ internal class ScansDeleteCommand(private val scan: String) : ProtocolCommand<Un
 
     companion object {
         const val NAME = "scans.delete"
+    }
+}
+
+/** `scans.summary {name}`: what the scan kept about its recording (dLidar's change scans-summary). */
+internal class ScansSummaryCommand(private val scan: String) : ProtocolCommand<ScanSummaryDto> {
+    override val name = NAME
+
+    override fun args(): JsonObject = buildJsonObject { put("name", scan) }
+
+    override fun decode(result: JsonObject): ScanSummaryDto = ScannerJson.decodeFromJsonElement(ScanSummaryDto.serializer(), result)
+
+    companion object {
+        const val NAME = "scans.summary"
     }
 }

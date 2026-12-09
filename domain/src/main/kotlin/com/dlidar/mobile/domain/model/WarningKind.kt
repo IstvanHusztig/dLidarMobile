@@ -9,5 +9,11 @@ sealed interface WarningKind {
     data object SensorFailed : WarningKind
     data object SensorSilent : WarningKind
     data object RecordingFailed : WarningKind
+    /** The sensor reports a fault of its own (an error or fatal code). */
+    data object SensorFault : WarningKind
+    /** The sensor reports a warning of its own, such as a dirty window. */
+    data object SensorWarning : WarningKind
+    /** Only in a scan's events: the start of a blind passage. */
+    data object BlindPassage : WarningKind
     data class Unknown(val raw: String) : WarningKind
 }

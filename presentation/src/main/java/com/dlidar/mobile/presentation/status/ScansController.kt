@@ -4,11 +4,14 @@ import com.dlidar.mobile.domain.model.Compatibility
 import com.dlidar.mobile.domain.model.ConnectionState
 import com.dlidar.mobile.domain.model.Scan
 import com.dlidar.mobile.domain.model.ScanName
+import com.dlidar.mobile.domain.model.ScanReport
 import com.dlidar.mobile.domain.model.ScannerSnapshot
+import com.dlidar.mobile.domain.result.DomainError
 import com.dlidar.mobile.domain.result.Outcome
 import com.dlidar.mobile.domain.usecase.DeleteScan
 import com.dlidar.mobile.domain.usecase.ListScans
 import com.dlidar.mobile.domain.usecase.ObserveScanner
+import com.dlidar.mobile.domain.usecase.ReadScanSummary
 import com.dlidar.mobile.domain.usecase.RenameScan
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -25,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
 /** The scan use cases the status screen needs, as one constructor argument. */
-class ScanUseCases(val list: ListScans, val rename: RenameScan, val delete: DeleteScan)
+class ScanUseCases(val list: ListScans, val rename: RenameScan, val delete: DeleteScan, val summary: ReadScanSummary)
 
 /**
  * The Scans card's logic, owned by [StatusViewModel]: reads the list when the scanner offers
@@ -51,12 +54,22 @@ internal class ScansController(
         val rename: RenameUi? = null,
         val delete: DeleteStep? = null,
         val deleteNotConfirmed: String? = null,
+        /** Summaries read on this connection; a saved scan's summary does not change. */
+        val reports: Map<String, ScanReport> = emptyMap(),
+        /** Scans whose summary read failed, until it is read again. */
+        val reportFailed: Set<String> = emptySet(),
+        /** Scans the scanner said were busy (being saved), until the recording state moves. */
+        val reportBusy: Set<String> = emptySet(),
     )
+
+    /** What decides whether the selected scan's summary is read. */
+    private data class ReportKey(val name: String?, val recording: Boolean, val state: Any?)
 
     private val data = MutableStateFlow(Data())
     private var readJob: Job? = null
     /** The countdown and the request after it. */
     private var deleteJob: Job? = null
+    private var reportJob: Job? = null
 
     /** Null while the card is not shown: not live, or hello not answered yet. */
     val ui: Flow<ScansUi?> = combine(observeScanner(), data, ::toUi)
@@ -73,6 +86,7 @@ internal class ScansController(
                 } else {
                     // The link went: a countdown ends without sending, a request sent runs to its failure.
                     readJob?.cancel()
+                    reportJob?.cancel()
                     cancelDelete()
                     data.update { Data(query = it.query, delete = it.delete, deleteNotConfirmed = it.deleteNotConfirmed) }
                 }
@@ -87,6 +101,37 @@ internal class ScansController(
                 known = state
             }
             .launchIn(scope)
+        // The selected scan's summary is read when it is selected, saved, or the scanner can read it again.
+        combine(observeScanner(), data) { snapshot, data -> reportKey(snapshot, data) }
+            .distinctUntilChanged()
+            .onEach { key ->
+                data.update { it.copy(reportBusy = emptySet()) }
+                val name = key?.name ?: return@onEach
+                if (!key.recording && name !in data.value.reports) readReport(name)
+            }
+            .launchIn(scope)
+    }
+
+    private fun reportKey(snapshot: ScannerSnapshot, data: Data): ReportKey? {
+        if (!shown(snapshot) || !snapshot.canReadScanSummary) return null
+        val name = selectedName(data)
+        return ReportKey(name, data.scans.any { it.name == name && it.recording }, snapshot.status?.state)
+    }
+
+    private fun readReport(name: String) {
+        reportJob?.cancel()
+        data.update { it.copy(reportFailed = it.reportFailed - name, reportBusy = it.reportBusy - name) }
+        reportJob = scope.launch {
+            val outcome = useCases.summary(name)
+            data.update { current ->
+                when {
+                    current.scans.none { it.name == name } -> current
+                    outcome is Outcome.Ok -> current.copy(reports = current.reports + (name to outcome.value))
+                    (outcome as Outcome.Failed).error == DomainError.Busy -> current.copy(reportBusy = current.reportBusy + name)
+                    else -> current.copy(reportFailed = current.reportFailed + name)
+                }
+            }
+        }
     }
 
     fun onAction(action: ScanAction) {
@@ -100,6 +145,7 @@ internal class ScansController(
             is ScanAction.Select -> data.update { current ->
                 if (current.scans.any { it.name == action.name }) current.copy(selected = action.name) else current
             }
+            ScanAction.RetrySummary -> selectedName(data.value)?.takeIf { it in data.value.reportFailed }?.let(::readReport)
             is ScanAction.StartRename -> if (!busy && !shutdownActive() && row(action.name)?.canRename == true) {
                 data.update { it.copy(rename = RenameUi(action.name, action.name, problem(action.name, action.name))) }
             }
@@ -117,6 +163,7 @@ internal class ScansController(
     /** The screen is left; the next visit starts clean. */
     fun reset() {
         readJob?.cancel()
+        reportJob?.cancel()
         // A delete already sent runs to its answer; only a countdown is stopped.
         cancelDelete()
         data.update { Data(delete = it.delete) }
@@ -143,6 +190,7 @@ internal class ScansController(
             selected = selected,
             newest = data.scans.firstOrNull()?.name,
             selectedRecording = data.scans.any { it.name == selected && it.recording },
+            report = report(snapshot, data, selected),
             items = matching.map { scan ->
                 ScanRow(
                     name = scan.name,
@@ -160,6 +208,16 @@ internal class ScansController(
             delete = data.delete,
             deleteNotConfirmed = data.deleteNotConfirmed,
         )
+    }
+
+    private fun report(snapshot: ScannerSnapshot, data: Data, selected: String?): ScanReportUi {
+        if (!snapshot.canReadScanSummary || selected == null) return ScanReportUi.LastRecording
+        val recording = data.scans.any { it.name == selected && it.recording }
+        return when {
+            recording || selected in data.reportBusy -> ScanReportUi.BeingRecorded
+            else -> data.reports[selected]?.let(ScanReportUi::Shown)
+                ?: if (selected in data.reportFailed) ScanReportUi.Failed else ScanReportUi.Reading
+        }
     }
 
     /** The user's choice while it is listed, else the newest scan; a search does not change it. */
@@ -215,7 +273,11 @@ internal class ScansController(
                     // A renamed selection stays selected under its new name.
                     data.update { current ->
                         val follows = selectedName(current) == rename.name
-                        current.copy(rename = null, selected = if (follows) ScanName.normalize(rename.text) else current.selected)
+                        current.copy(
+                            rename = null,
+                            selected = if (follows) ScanName.normalize(rename.text) else current.selected,
+                            reports = current.reports - rename.name,
+                        )
                     }
                     reload()
                 }
@@ -248,6 +310,7 @@ internal class ScansController(
                         delete = null,
                         scans = current.scans.filter { it.name != name },
                         selected = current.selected.takeIf { it != name },
+                        reports = current.reports - name,
                     )
                 }
                 is Outcome.Failed -> data.update { it.copy(delete = null, deleteNotConfirmed = name) }

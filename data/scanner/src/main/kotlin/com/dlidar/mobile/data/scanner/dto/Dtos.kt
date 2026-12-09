@@ -89,6 +89,10 @@ internal data class PassageDto(
     @SerialName("decided_t") val decidedT: Double,
     /** The stretch's start. Early dev builds leave it out; on a start event it equals [t]. */
     val since: Double? = null,
+    /** In a scan's events: how long the stretch lasted, null when the recording has no end for it. */
+    val duration: Double? = null,
+    /** "recording_end" or "detector_stopped" when it ended early. */
+    val note: String? = null,
 )
 
 @Serializable
@@ -132,6 +136,25 @@ internal data class SummaryDto(
     @SerialName("imu_in") val imuIn: Long,
     @SerialName("imu_out") val imuOut: Long,
     @SerialName("lost_samples") val lostSamples: Long,
+)
+
+/** The answer to scans.summary (dLidar's change scans-summary). */
+@Serializable
+internal data class ScanSummaryDto(
+    val summary: SummaryDto? = null,
+    val events: List<ScanEventDto> = emptyList(),
+    @SerialName("events_recorded") val eventsRecorded: Boolean = false,
+    val truncated: Int? = null,
+)
+
+/** [t] in recording seconds, null before the first point; [level] is "error" or "warning". */
+@Serializable
+internal data class ScanEventDto(
+    val t: Double? = null,
+    val level: String = "warning",
+    val kind: String,
+    val text: String,
+    val passage: PassageDto? = null,
 )
 
 /** The answer to scans.list (open question 39). */

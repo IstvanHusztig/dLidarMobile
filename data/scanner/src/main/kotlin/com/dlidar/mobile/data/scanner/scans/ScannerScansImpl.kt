@@ -8,9 +8,11 @@ import com.dlidar.mobile.data.scanner.ScannerRepositoryImpl
 import com.dlidar.mobile.data.scanner.command.ScansDeleteCommand
 import com.dlidar.mobile.data.scanner.command.ScansListCommand
 import com.dlidar.mobile.data.scanner.command.ScansRenameCommand
+import com.dlidar.mobile.data.scanner.command.ScansSummaryCommand
 import com.dlidar.mobile.data.scanner.dto.ScanDto
 import com.dlidar.mobile.domain.model.Scan
 import com.dlidar.mobile.domain.model.ScanPage
+import com.dlidar.mobile.domain.model.ScanReport
 import com.dlidar.mobile.domain.model.ScannerSnapshot
 import com.dlidar.mobile.domain.port.ScannerScans
 import com.dlidar.mobile.domain.result.DomainError
@@ -19,7 +21,7 @@ import java.time.Instant
 
 /**
  * [ScannerScans] over the repository's live session, with `scans.list`, `scans.rename` and
- * `scans.delete`. Each is offered only when hello listed it.
+ * `scans.delete` and `scans.summary`. Each is offered only when hello listed it.
  */
 class ScannerScansImpl internal constructor(private val source: LiveSessionSource) : ScannerScans {
 
@@ -35,6 +37,9 @@ class ScannerScansImpl internal constructor(private val source: LiveSessionSourc
 
     override suspend fun delete(name: String): Outcome<Unit> =
         call(ScansDeleteCommand(name), ScannerSnapshot::canDeleteScans) { }
+
+    override suspend fun summary(name: String): Outcome<ScanReport> =
+        call(ScansSummaryCommand(name), ScannerSnapshot::canReadScanSummary) { ProtocolMappers.scanReport(it, Instant.now()) }
 
     private suspend fun <T, R> call(command: ProtocolCommand<T>, offered: (ScannerSnapshot) -> Boolean, map: (T) -> R): Outcome<R> {
         val snapshot = source.snapshot.value

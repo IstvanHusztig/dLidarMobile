@@ -10,10 +10,9 @@ scan can be checked without making a new recording.
 ## What Changes
 
 - **BREAKING (UI):** the Scans card loses its pages (Previous, Next, "Page 1 of 3"). It shows
-  the whole matching list in an area at most five rows tall. A vertical slider (a scrollbar
-  thumb) at its right edge, or a swipe over the list, moves the list; at the list's end a swipe
-  scrolls the status screen.
-- The card is shorter when fewer scans fit; it never grows past the height of five rows.
+  the whole matching list in an area at most six rows tall, without a scrollbar. With more
+  scans a swipe over the list scrolls it; at the list's end a swipe scrolls the status screen.
+- The card is shorter when fewer scans fit; it never grows past the height of six rows.
 - A tap on a scan selects it, and the selected row is highlighted. The newest scan is selected
   until the user picks another one, so by default the card below shows what it shows today.
 - The Summary card shows the **selected scan's** summary, with the scan's name in its title.

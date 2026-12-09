@@ -1,31 +1,33 @@
 package com.dlidar.mobile.domain.usecase
 
+import com.dlidar.mobile.domain.model.BlindPassage
 import com.dlidar.mobile.domain.model.Discovery
 import com.dlidar.mobile.domain.model.LogCursor
 import com.dlidar.mobile.domain.model.LogPage
 import com.dlidar.mobile.domain.model.LogThreshold
 import com.dlidar.mobile.domain.model.NetworkListMerger
+import com.dlidar.mobile.domain.model.RecordingCommandResult
+import com.dlidar.mobile.domain.model.ScannerCandidate
+import com.dlidar.mobile.domain.model.ScannerSnapshot
 import com.dlidar.mobile.domain.model.ScannerWifiStatus
+import com.dlidar.mobile.domain.model.Warning
+import com.dlidar.mobile.domain.model.WarningKind
 import com.dlidar.mobile.domain.model.WifiCredentials
 import com.dlidar.mobile.domain.model.WifiJoinResult
 import com.dlidar.mobile.domain.model.WifiNetwork
 import com.dlidar.mobile.domain.model.WifiPassword
 import com.dlidar.mobile.domain.model.WifiScan
+import com.dlidar.mobile.domain.port.ScannerFinder
 import com.dlidar.mobile.domain.port.ScannerLog
 import com.dlidar.mobile.domain.port.ScannerPower
+import com.dlidar.mobile.domain.port.ScannerRepository
 import com.dlidar.mobile.domain.port.ScannerWifi
 import com.dlidar.mobile.domain.port.WifiNetworkScanner
 import com.dlidar.mobile.domain.result.DomainError
-import com.dlidar.mobile.domain.model.RecordingCommandResult
-import com.dlidar.mobile.domain.model.ScannerCandidate
-import com.dlidar.mobile.domain.model.ScannerSnapshot
-import com.dlidar.mobile.domain.port.ScannerFinder
-import com.dlidar.mobile.domain.port.ScannerRepository
 import com.dlidar.mobile.domain.result.Outcome
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
-import com.dlidar.mobile.domain.model.BlindPassage
 
 // One class per use case. They are thin today; rules that belong to a use case go here, not
 // into the ViewModels or the repository.
@@ -59,6 +61,23 @@ class WatchNewBlindPassages(private val repository: ScannerRepository) {
             last = passage?.since
         }
     }
+}
+
+/**
+ * Each sensor fault once: a fault warning whose text the app did not hold a moment before. The
+ * scanner sends each new fault once; a status read or a reconnect repeats one already held.
+ */
+class WatchNewSensorFaults(private val repository: ScannerRepository) {
+    operator fun invoke(): Flow<Warning> = flow {
+        var held = faults(repository.snapshot.value.warnings)
+        repository.snapshot.collect { snapshot ->
+            val now = faults(snapshot.warnings)
+            snapshot.warnings.filter { it.kind == WarningKind.SensorFault && it.text !in held }.forEach { emit(it) }
+            held = now
+        }
+    }
+
+    private fun faults(warnings: List<Warning>) = warnings.filter { it.kind == WarningKind.SensorFault }.map { it.text }.toSet()
 }
 
 class RefreshStatus(private val repository: ScannerRepository) {

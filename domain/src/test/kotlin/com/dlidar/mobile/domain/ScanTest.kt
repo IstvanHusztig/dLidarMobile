@@ -3,9 +3,11 @@ package com.dlidar.mobile.domain
 import com.dlidar.mobile.domain.model.ScanName
 import com.dlidar.mobile.domain.model.ScanNameProblem
 import com.dlidar.mobile.domain.model.ScanPage
+import com.dlidar.mobile.domain.model.ScanReport
 import com.dlidar.mobile.domain.port.ScannerScans
 import com.dlidar.mobile.domain.result.DomainError
 import com.dlidar.mobile.domain.result.Outcome
+import com.dlidar.mobile.domain.usecase.ReadScanSummary
 import com.dlidar.mobile.domain.usecase.RenameScan
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -63,6 +65,13 @@ class ScanTest {
             return Outcome.Ok(Unit)
         }
         override suspend fun delete(name: String) = Outcome.Ok(Unit)
+        override suspend fun summary(name: String) = Outcome.Ok(ScanReport(null, emptyList(), eventsRecorded = name != "old"))
+    }
+
+    @Test
+    fun `read scan summary asks the port for that scan`() = runTest {
+        val read = ReadScanSummary(RecordingScans())
+        assertEquals(Outcome.Ok(ScanReport(null, emptyList(), eventsRecorded = false)), read("old"))
     }
 
     @Test

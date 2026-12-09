@@ -1,18 +1,22 @@
 package com.dlidar.mobile.data.scanner
 
-import com.dlidar.mobile.data.protocol.session.CallFailure
 import com.dlidar.mobile.data.protocol.codec.ErrorCode
+import com.dlidar.mobile.data.protocol.session.CallFailure
 import com.dlidar.mobile.data.scanner.dto.InfoDto
 import com.dlidar.mobile.data.scanner.dto.PassageDto
-import com.dlidar.mobile.domain.model.BlindPassage
 import com.dlidar.mobile.data.scanner.dto.RecordingCommandDto
+import com.dlidar.mobile.data.scanner.dto.ScanSummaryDto
 import com.dlidar.mobile.data.scanner.dto.StateEventDto
 import com.dlidar.mobile.data.scanner.dto.StatusDto
 import com.dlidar.mobile.data.scanner.dto.SummaryDto
+import com.dlidar.mobile.domain.model.BlindPassage
 import com.dlidar.mobile.domain.model.DeviceInfo
+import com.dlidar.mobile.domain.model.PassageSpan
 import com.dlidar.mobile.domain.model.RecordingCommandResult
 import com.dlidar.mobile.domain.model.RecordingState
 import com.dlidar.mobile.domain.model.RecordingSummary
+import com.dlidar.mobile.domain.model.ScanEvent
+import com.dlidar.mobile.domain.model.ScanReport
 import com.dlidar.mobile.domain.model.ScannerStatus
 import com.dlidar.mobile.domain.model.SensorType
 import com.dlidar.mobile.domain.model.WarningKind
@@ -45,6 +49,9 @@ internal object ProtocolMappers {
         "sensor_failed" -> WarningKind.SensorFailed
         "sensor_silent" -> WarningKind.SensorSilent
         "recording_failed" -> WarningKind.RecordingFailed
+        "sensor_fault" -> WarningKind.SensorFault
+        "sensor_warning" -> WarningKind.SensorWarning
+        "blind_passage" -> WarningKind.BlindPassage
         else -> WarningKind.Unknown(raw)
     }
 
@@ -60,6 +67,21 @@ internal object ProtocolMappers {
 
     fun summary(dto: SummaryDto, receivedAt: Instant) =
         RecordingSummary(dto.imuMode, dto.decision, dto.imuIn, dto.imuOut, dto.lostSamples, receivedAt)
+
+    fun scanReport(dto: ScanSummaryDto, receivedAt: Instant) = ScanReport(
+        summary = dto.summary?.let { summary(it, receivedAt) },
+        events = dto.events.map { event ->
+            ScanEvent(
+                time = event.t,
+                isError = event.level == "error",
+                kind = warningKind(event.kind),
+                text = event.text,
+                passage = event.passage?.let { PassageSpan(it.since ?: it.t, it.duration, it.note == "recording_end") },
+            )
+        },
+        eventsRecorded = dto.eventsRecorded,
+        leftOut = dto.truncated?.coerceAtLeast(0) ?: 0,
+    )
 
     fun error(failure: CallFailure): DomainError = when (failure) {
         is CallFailure.Remote -> when (failure.error.code) {

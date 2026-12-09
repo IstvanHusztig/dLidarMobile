@@ -2,6 +2,7 @@ package com.dlidar.mobile.domain.usecase
 
 import com.dlidar.mobile.domain.model.ScanName
 import com.dlidar.mobile.domain.model.ScanPage
+import com.dlidar.mobile.domain.model.ScanReport
 import com.dlidar.mobile.domain.port.ScannerScans
 import com.dlidar.mobile.domain.result.DomainError
 import com.dlidar.mobile.domain.result.Outcome
@@ -23,4 +24,8 @@ class RenameScan(private val scans: ScannerScans) {
 
 class DeleteScan(private val scans: ScannerScans) {
     suspend operator fun invoke(name: String): Outcome<Unit> = scans.delete(name)
+}
+
+class ReadScanSummary(private val scans: ScannerScans) {
+    suspend operator fun invoke(name: String): Outcome<ScanReport> = scans.summary(name)
 }

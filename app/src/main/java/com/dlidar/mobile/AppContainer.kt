@@ -6,34 +6,37 @@ import com.dlidar.mobile.data.protocol.transport.ByteTransport
 import com.dlidar.mobile.data.scanner.ReconnectPolicy
 import com.dlidar.mobile.data.scanner.ScannerRepositoryImpl
 import com.dlidar.mobile.data.scanner.log.ScannerLogImpl
-import com.dlidar.mobile.data.scanner.scans.ScannerScansImpl
-import com.dlidar.mobile.domain.usecase.DeleteScan
-import com.dlidar.mobile.domain.usecase.ListScans
-import com.dlidar.mobile.domain.usecase.RenameScan
-import com.dlidar.mobile.presentation.status.ScanUseCases
 import com.dlidar.mobile.data.scanner.power.ScannerPowerImpl
+import com.dlidar.mobile.data.scanner.scans.ScannerScansImpl
 import com.dlidar.mobile.data.scanner.wifi.ScannerWifiImpl
 import com.dlidar.mobile.domain.port.Clock
 import com.dlidar.mobile.domain.usecase.ConnectScanner
+import com.dlidar.mobile.domain.usecase.DeleteScan
 import com.dlidar.mobile.domain.usecase.DisconnectScanner
 import com.dlidar.mobile.domain.usecase.DismissWarning
 import com.dlidar.mobile.domain.usecase.FindScanners
-import com.dlidar.mobile.domain.usecase.ObserveScanner
-import com.dlidar.mobile.domain.usecase.RefreshStatus
 import com.dlidar.mobile.domain.usecase.JoinWifi
+import com.dlidar.mobile.domain.usecase.ListScans
+import com.dlidar.mobile.domain.usecase.ObserveScanner
+import com.dlidar.mobile.domain.usecase.ReadScanSummary
 import com.dlidar.mobile.domain.usecase.ReadScannerLog
 import com.dlidar.mobile.domain.usecase.ReadScannerWifi
+import com.dlidar.mobile.domain.usecase.RefreshStatus
+import com.dlidar.mobile.domain.usecase.RenameScan
 import com.dlidar.mobile.domain.usecase.ScanWifiNetworks
 import com.dlidar.mobile.domain.usecase.ShutDownScanner
 import com.dlidar.mobile.domain.usecase.StartRecording
 import com.dlidar.mobile.domain.usecase.StopRecording
 import com.dlidar.mobile.domain.usecase.WatchNewBlindPassages
+import com.dlidar.mobile.domain.usecase.WatchNewSensorFaults
 import com.dlidar.mobile.infra.ble.AndroidBleTransport
 import com.dlidar.mobile.infra.ble.BleScannerFinder
 import com.dlidar.mobile.infra.wifi.AndroidWifiNetworkScanner
+import com.dlidar.mobile.presentation.status.ScanUseCases
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.merge
 import java.time.Instant
 
 /** Composition root: the only place that creates concrete classes and joins them to their ports. */
@@ -72,12 +75,12 @@ class AppContainer(context: Context) {
     val readScannerLog = ReadScannerLog(ScannerLogImpl(repository, logger))
 
     val shutDownScanner = ShutDownScanner(ScannerPowerImpl(repository), repository)
-    val scanUseCases = ScannerScansImpl(repository).let { ScanUseCases(ListScans(it), RenameScan(it), DeleteScan(it)) }
+    val scanUseCases = ScannerScansImpl(repository).let { ScanUseCases(ListScans(it), RenameScan(it), DeleteScan(it), ReadScanSummary(it)) }
 
     val themeSetting = ThemeSetting(context)
 
     init {
-        BlindPassageVibration(context, WatchNewBlindPassages(repository)).start(appScope)
+        AlertVibration(context).start(appScope, merge(WatchNewBlindPassages(repository)(), WatchNewSensorFaults(repository)()))
         DebugTools.start(this)
     }
 }

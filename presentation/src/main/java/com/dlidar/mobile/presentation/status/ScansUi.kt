@@ -1,6 +1,7 @@
 package com.dlidar.mobile.presentation.status
 
 import com.dlidar.mobile.domain.model.ScanNameProblem
+import com.dlidar.mobile.domain.model.ScanReport
 import java.time.Instant
 
 /** The Scans card: the scan folders on the scanner, and a rename or delete on its way. */
@@ -19,6 +20,8 @@ data class ScansUi(
     val newest: String? = null,
     /** The selected scan is being recorded or saved. */
     val selectedRecording: Boolean = false,
+    /** The selected scan's summary, as far as it is read. */
+    val report: ScanReportUi = ScanReportUi.LastRecording,
     val loading: Boolean = false,
     /** The last read failed; [items] are the last list that was read. */
     val readFailed: Boolean = false,
@@ -53,6 +56,18 @@ data class RenameUi(
     val failed: Boolean = false,
 )
 
+/** The Summary card's content for the selected scan. */
+sealed interface ScanReportUi {
+    /** The scanner cannot read one scan's summary: the card shows status.get's last summary. */
+    data object LastRecording : ScanReportUi
+    data object Reading : ScanReportUi
+    /** The scan is being recorded or saved; its summary comes when it is saved. */
+    data object BeingRecorded : ScanReportUi
+    data class Shown(val report: ScanReport) : ScanReportUi
+    /** The read failed or got no answer; the card offers to read it again. */
+    data object Failed : ScanReportUi
+}
+
 /** The steps of a delete, from the press to the scanner's answer. */
 sealed interface DeleteStep {
     val name: String
@@ -66,6 +81,8 @@ sealed interface ScanAction : StatusAction {
     data object Refresh : ScanAction
     data class QueryChanged(val text: String) : ScanAction
     data class Select(val name: String) : ScanAction
+    /** Reads the selected scan's summary again after a failure. */
+    data object RetrySummary : ScanAction
     data class StartRename(val name: String) : ScanAction
     data class RenameTextChanged(val text: String) : ScanAction
     data object ConfirmRename : ScanAction

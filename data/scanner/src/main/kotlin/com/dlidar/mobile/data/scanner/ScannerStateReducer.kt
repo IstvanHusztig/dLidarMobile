@@ -26,6 +26,7 @@ internal object ScannerStateReducer {
             canListScans = input.scansList,
             canRenameScans = input.scansRename,
             canDeleteScans = input.scansDelete,
+            canReadScanSummary = input.scansSummary,
         )
         is ScannerInput.StatusLoaded -> snapshot.copy(
             status = input.status,

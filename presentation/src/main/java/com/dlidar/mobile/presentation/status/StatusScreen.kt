@@ -2,34 +2,10 @@ package com.dlidar.mobile.presentation.status
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import com.dlidar.mobile.domain.model.WifiState
-import com.dlidar.mobile.domain.model.BlindPassage
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -41,14 +17,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -58,25 +41,44 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dlidar.mobile.domain.model.BlindPassage
 import com.dlidar.mobile.domain.model.ConnectionState
 import com.dlidar.mobile.domain.model.DeviceInfo
 import com.dlidar.mobile.domain.model.RecordingState
 import com.dlidar.mobile.domain.model.RecordingSummary
+import com.dlidar.mobile.domain.model.ScanEvent
 import com.dlidar.mobile.domain.model.ScannerStatus
 import com.dlidar.mobile.domain.model.SensorType
 import com.dlidar.mobile.domain.model.Warning
 import com.dlidar.mobile.domain.model.WarningKind
+import com.dlidar.mobile.domain.model.WifiState
 import com.dlidar.mobile.domain.result.DomainError
 import com.dlidar.mobile.presentation.R
 import com.dlidar.mobile.presentation.format.Formatters
@@ -152,7 +154,7 @@ fun StatusScreen(
                     StatusTab.Scans -> TabList {
                         state.scans?.takeIf { state.isLive }?.let { scans -> item { ScansCard(scans, onAction) } }
                         val scans = state.scans?.takeIf { state.isLive && it.supported && it.selected != null }
-                        if (scans != null || state.summary != null) item { SummaryCard(state.summary, scans) }
+                        if (scans != null || state.summary != null) item { SummaryCard(state.summary, scans, onAction) }
                         if (state.scans?.takeIf { state.isLive } == null && state.summary == null) {
                             item { Text(stringResource(R.string.scans_not_connected), style = MaterialTheme.typography.bodyMedium) }
                         }
@@ -508,9 +510,15 @@ private fun WarningCard(warning: Warning, onAction: (StatusAction) -> Unit) {
  * only the last recording's is known: it belongs to the newest scan, and for another scan the
  * card says so instead of hiding. The IMU mode and counts are for debugging and stay in the log.
  */
-private fun SummaryCard(summary: RecordingSummary?, scans: ScansUi?) {
+private fun SummaryCard(summary: RecordingSummary?, scans: ScansUi?, onAction: (StatusAction) -> Unit) {
     val selected = scans?.selected
     val title = selected?.let { stringResource(R.string.section_summary_of, it) } ?: stringResource(R.string.section_summary)
+    val report = scans?.report ?: ScanReportUi.LastRecording
+    if (report != ScanReportUi.LastRecording) {
+        InfoCard(title) { ScanReportContent(report, onAction) }
+        return
+    }
+    // A scanner that cannot read one scan's summary: status.get's last one.
     InfoCard(title) {
         val line = when {
             selected == null -> null
@@ -524,6 +532,63 @@ private fun SummaryCard(summary: RecordingSummary?, scans: ScansUi?) {
         } else if (summary != null) {
             Field(stringResource(R.string.label_decision), summary.decision)
         }
+    }
+}
+
+@Composable
+private fun ScanReportContent(report: ScanReportUi, onAction: (StatusAction) -> Unit) {
+    val body = MaterialTheme.typography.bodyMedium
+    when (report) {
+        ScanReportUi.LastRecording -> Unit
+        ScanReportUi.Reading -> Text(stringResource(R.string.summary_reading), style = body)
+        ScanReportUi.BeingRecorded -> Text(stringResource(R.string.summary_being_recorded), style = body)
+        ScanReportUi.Failed -> {
+            Text(stringResource(R.string.summary_read_failed), style = body)
+            TextButton(onClick = { onAction(ScanAction.RetrySummary) }) { Text(stringResource(R.string.summary_retry)) }
+        }
+        is ScanReportUi.Shown -> {
+            val scan = report.report
+            val decision = scan.summary?.decision
+            if (decision != null) Field(stringResource(R.string.label_decision), decision)
+            else Text(stringResource(R.string.summary_none), style = body)
+            scan.events.forEach { ScanEventLine(it) }
+            when {
+                !scan.eventsRecorded -> Text(stringResource(R.string.summary_events_unknown), style = body)
+                scan.events.isEmpty() -> Text(stringResource(R.string.summary_no_events), style = body)
+            }
+            if (scan.leftOut > 0) {
+                Text(pluralStringResource(R.plurals.summary_left_out, scan.leftOut, scan.leftOut), style = body)
+            }
+        }
+    }
+}
+
+/** One warning or error: its time in the recording, then its text as the scanner gave it. */
+@Composable
+private fun ScanEventLine(event: ScanEvent) {
+    val passage = event.passage
+    val duration = passage?.duration
+    val time = when {
+        passage == null -> event.time?.let(Formatters::recordingTime)
+        duration == null -> stringResource(R.string.summary_passage_open, Formatters.recordingTime(passage.since))
+        passage.endedWithRecording -> stringResource(R.string.summary_passage_to_end, Formatters.recordingTime(passage.since))
+        else -> stringResource(
+            R.string.summary_passage_span,
+            Formatters.recordingTime(passage.since),
+            Formatters.recordingTime(passage.since + duration),
+        )
+    }
+    val text = if (passage != null) stringResource(R.string.summary_blind_passage) else event.text
+    val color = if (event.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val errorLabel = stringResource(R.string.summary_error)
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (time != null) Text(time, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (event.isError) "$errorLabel: $text" else text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = color,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

@@ -4,6 +4,7 @@ import com.dlidar.mobile.data.protocol.session.DefaultProtocolSessionFactory
 import com.dlidar.mobile.domain.model.BlindPassage
 import com.dlidar.mobile.domain.model.ScannerCandidate
 import com.dlidar.mobile.domain.usecase.WatchNewBlindPassages
+import com.dlidar.mobile.domain.usecase.WatchNewSensorFaults
 import com.dlidar.mobile.testing.FakeScanner
 import com.dlidar.mobile.testing.FakeStatus
 import kotlinx.coroutines.launch
@@ -88,5 +89,27 @@ class BlindPassageTest {
         runCurrent()
 
         assertEquals(listOf(12.0, 40.0), seen)
+    }
+
+    @Test
+    fun `each new sensor fault is reported once, not again on a status read or a reconnect`() = runTest {
+        val repository = connected()
+        val seen = mutableListOf<String>()
+        backgroundScope.launch { WatchNewSensorFaults(repository)().collect { seen += it.text } }
+        runCurrent()
+
+        fake.warning("sensor_fault", "ERROR: the sensor reports a fault: fatal 0x0116")
+        fake.warning("sensor_warning", "WARNING: the sensor reports: warning 0x0104 window dirty")
+        runCurrent()
+        repository.refreshStatus()
+        runCurrent()
+        fake.dropLink()
+        runCurrent()
+        advanceTimeBy(1_001)
+        runCurrent()
+        fake.warning("sensor_fault", "ERROR: the sensor reports a fault: fatal 0x0116, core 60 C")
+        runCurrent()
+
+        assertEquals(listOf("ERROR: the sensor reports a fault: fatal 0x0116", "ERROR: the sensor reports a fault: fatal 0x0116, core 60 C"), seen)
     }
 }

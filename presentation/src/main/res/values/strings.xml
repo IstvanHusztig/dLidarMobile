@@ -157,10 +157,23 @@
     <string name="section_summary_of">Summary: %1$s</string>
     <string name="summary_none">The scanner reports no summary for this scan.</string>
     <string name="summary_being_recorded">This scan is being recorded; its summary comes when it is saved.</string>
+    <string name="summary_reading">Reading this scan\'s summary…</string>
+    <string name="summary_read_failed">The summary could not be read.</string>
+    <string name="summary_retry">Read again</string>
+    <string name="summary_no_events">No warnings or errors during this recording.</string>
+    <string name="summary_events_unknown">This scan was made before the scanner kept its warnings and errors, so they are not known.</string>
+    <plurals name="summary_left_out">
+        <item quantity="one">%1$d more warning or error was raised.</item>
+        <item quantity="other">%1$d more warnings or errors were raised.</item>
+    </plurals>
+    <string name="summary_blind_passage">Blind passage</string>
+    <string name="summary_passage_span">%1$s–%2$s</string>
+    <string name="summary_passage_open">from %1$s, end unknown</string>
+    <string name="summary_passage_to_end">from %1$s to the end</string>
+    <string name="summary_error">Error</string>
     <string name="summary_other_scan_unavailable">This scanner can only show the summary of its last recording. Select the newest scan to see it.</string>
     <string name="section_scans">Scans</string>
     <string name="action_refresh_scans">Refresh the scans</string>
-    <string name="scans_slider">Scroll the scans</string>
     <string name="scans_search">Search</string>
     <string name="scans_no_match">No scan matches.</string>
     <string name="action_save">Save</string>

@@ -13,7 +13,7 @@
 ## Goals / Non-Goals
 
 **Goals:**
-- A list area at most five rows tall, moved by a swipe or a slider, inside a screen that
+- A list area at most six rows tall, scrolled by a swipe, inside a screen that
   keeps scrolling by swipe.
 - The selection lives in the controller, and the summary follows it.
 
@@ -24,20 +24,16 @@
 
 ## Decisions
 
-1. **The list scrolls by swipe and by the slider; the area never changes height.** The rows
-   sit in a `Column` with `verticalScroll(state)`, inside the screen's `LazyColumn`. Nested
-   scrolling moves the list first and the screen once the list is at its end. (A first build
-   disabled the swipe, which made the screen feel blocked; the user wants the list to scroll and
-   the box to stay the same size.)
+1. **The list scrolls by swipe, without a scrollbar.** The rows sit in a `Column` with
+   `verticalScroll(state)`, inside the screen's `LazyColumn`. Nested scrolling moves the list
+   first and the screen once the list is at its end. (Earlier builds disabled the swipe, then
+   added a slider; the user chose swipe only, with no scrollbar.)
 2. **The height comes from a measured row.** The first row's height is measured with
-   `onSizeChanged`, and the area is at most `5 × row + 4 dividers` tall (`heightIn(max = …)`), and the slider takes the viewport height.
+   `onSizeChanged`, and the area is at most `6 × row + 5 dividers` tall (`heightIn(max = …)`).
    The cap follows font scaling. *Alternative:* a fixed dp constant. Rejected: large fonts would
-   show fewer than five rows.
-3. **The slider is our own composable.** Material 3 for Compose has no scrollbar. A thin track
-   with a thumb takes `draggable(Orientation.Vertical)`. A drag of Δ px moves the list by
-   `Δ × contentHeight / viewportHeight`. The thumb's touch area is at least 48 dp tall and
-   24 dp wide; it is drawn 6 dp wide. For TalkBack it carries `progressBarRangeInfo` and a
-   `setProgress` action, and the list keeps `scrollBy` semantics.
+   show fewer than six rows.
+3. **No scrollbar.** The user removed it. The list keeps the scroll semantics of
+   `verticalScroll`, so TalkBack can still scroll it.
 4. **The selection is a name in `ScansController`.** `selected: String?`, where null means the
    newest. A rename answered with success moves it to the new name. When the selected name is
    no longer in the list (deleted or gone), it falls back to null. A search does not touch it.
@@ -81,9 +77,7 @@
   warnings per scan.
 
 - [dLidar may not keep a summary per scan, or may answer with another shape] → The UI part
-  (slider, selection) is grouped first and does not depend on it. Until the answer arrives, the
+  (list, selection) is grouped first and does not depend on it. Until the answer arrives, the
   data tasks wait, and the "scanner without the command" path is the shipped behavior.
-- [A swipe that starts on the list no longer moves the list, which can surprise users] → The
-  user asked for this. The visible slider is the cue.
-- [A slider that is hard to grab while walking] → The touch area is larger than the drawn thumb
-  (Decision 3).
+- [Without a scrollbar, a list of six rows may not look scrollable] → The sixth row is cut by
+  the box's edge only when more scans follow; the user chose this.

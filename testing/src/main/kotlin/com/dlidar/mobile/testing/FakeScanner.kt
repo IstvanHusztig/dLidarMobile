@@ -354,6 +354,7 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
             "scans.list" -> if (lists(cmd)) scansList(id, request["args"] as? JsonObject) else respondError(id, "unknown_command", "unknown command")
             "scans.rename" -> if (lists(cmd)) scansRename(id, request["args"] as? JsonObject) else respondError(id, "unknown_command", "unknown command")
             "scans.delete" -> if (lists(cmd)) scansDelete(id, request["args"] as? JsonObject) else respondError(id, "unknown_command", "unknown command")
+            "scans.summary" -> if (lists(cmd)) scansSummary(id, request["args"] as? JsonObject) else respondError(id, "unknown_command", "unknown command")
             else -> respondError(id, "unknown_command", "unknown command")
         }
     }
@@ -501,6 +502,30 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
 
     /** The most scans one scans.list answer holds, whatever the request asks. */
     var scansPerAnswer = 50
+
+    /**
+     * scans.summary's answer per scan name; a listed scan without one answers [emptyScanSummary].
+     * A scan that is recording answers busy.
+     */
+    val scanSummaries: MutableMap<String, JsonObject> = mutableMapOf()
+
+    /** The names scans.summary was asked for, in order. */
+    val summaryRequests: MutableList<String> = CopyOnWriteArrayList()
+
+    private fun scansSummary(id: JsonElement, args: JsonObject?) {
+        val name = scanArg(args, "name")
+        if (name == null) {
+            violations += "bad scans.summary: $args"
+            return respondError(id, "bad_request", "name must be a string")
+        }
+        summaryRequests += name
+        val scan = scans.firstOrNull { it.name == name }
+        when {
+            scan == null -> respondError(id, "not_found", "no such scan")
+            scan.recording -> respondError(id, "busy", "this scan is being recorded")
+            else -> respond(id, scanSummaries[name] ?: emptyScanSummary())
+        }
+    }
 
     private fun scanArg(args: JsonObject?, key: String): String? = (args?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
@@ -710,7 +735,62 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         val SHUTDOWN_COMMANDS =
             listOf("hello", "status.get", "info.get", "recording.start", "recording.stop", "wifi.connect", "wifi.status", "log.get", "system.shutdown")
 
-        val CURRENT_COMMANDS = SHUTDOWN_COMMANDS + listOf("scans.list", "scans.rename", "scans.delete")
+        /** The commands of a scanner from before scans.summary. */
+        val SCANS_COMMANDS = SHUTDOWN_COMMANDS + listOf("scans.list", "scans.rename", "scans.delete")
+
+        val CURRENT_COMMANDS = SCANS_COMMANDS + "scans.summary"
+
+        /** A scan with a summary and no warning or error. */
+        fun emptyScanSummary(decision: String = "sensor stamps accepted"): JsonObject = scanSummary(decision)
+
+        /** scans.summary's answer; [events] are already in the protocol's shape. */
+        fun scanSummary(
+            decision: String?,
+            events: List<JsonObject> = emptyList(),
+            eventsRecorded: Boolean = true,
+            truncated: Int? = null,
+        ): JsonObject = buildJsonObject {
+            if (decision == null) {
+                put("summary", JsonNull)
+            } else {
+                put(
+                    "summary",
+                    buildJsonObject {
+                        put("imu_mode", "sensor")
+                        put("decision", decision)
+                        put("imu_in", 6934)
+                        put("imu_out", 6934)
+                        put("lost_samples", 0)
+                    },
+                )
+            }
+            put("events", JsonArray(events))
+            put("events_recorded", eventsRecorded)
+            truncated?.let { put("truncated", it) }
+        }
+
+        /** One event of scans.summary; [passage] only for a blind passage. */
+        fun scanEvent(t: Double?, level: String, kind: String, text: String, passage: JsonObject? = null): JsonObject = buildJsonObject {
+            if (t == null) put("t", JsonNull) else put("t", t)
+            put("level", level)
+            put("kind", kind)
+            put("text", text)
+            passage?.let { put("passage", it) }
+        }
+
+        /** A saved blind passage; [duration] null when the recording has no end for it. */
+        fun savedPassage(since: Double, duration: Double?, note: String? = null): JsonObject = buildJsonObject {
+            put("t", since)
+            put("decided_t", since + 3)
+            put("since", since)
+            put("axis", buildJsonArray { add(JsonPrimitive(0.98)); add(JsonPrimitive(0.1)); add(JsonPrimitive(0.05)) })
+            put("reading", "l_min")
+            put("value", 3.25)
+            put("l_min", 3.25)
+            put("ratio", 0.004)
+            if (duration == null) put("duration", JsonNull) else put("duration", duration)
+            note?.let { put("note", it) }
+        }
 
         /** The commands of a scanner from before system.shutdown. */
         val LOG_COMMANDS = listOf("hello", "status.get", "info.get", "recording.start", "recording.stop", "wifi.connect", "wifi.status", "log.get")
@@ -728,6 +808,7 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
             "scans.list" to setOf("before", "limit"),
             "scans.rename" to setOf("name", "new_name"),
             "scans.delete" to setOf("name"),
+            "scans.summary" to setOf("name"),
         )
 
         /** Spec: levels from lowest to highest. */

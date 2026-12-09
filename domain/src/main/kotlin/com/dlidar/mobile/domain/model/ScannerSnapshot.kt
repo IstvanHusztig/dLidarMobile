@@ -22,6 +22,8 @@ data class ScannerSnapshot(
     val canRenameScans: Boolean = false,
     /** True when this connection's hello listed scans.delete. */
     val canDeleteScans: Boolean = false,
+    /** True when this connection's hello listed scans.summary. */
+    val canReadScanSummary: Boolean = false,
     val status: ScannerStatus? = null,
     /** Free storage in bytes; null when the scanner does not know it or has not said yet. */
     val freeBytes: Long? = null,
