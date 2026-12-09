@@ -1,6 +1,10 @@
 package com.dlidar.mobile.presentation.status
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -8,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
@@ -66,20 +71,8 @@ internal fun ScansCard(scans: ScansUi, onAction: (StatusAction) -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        scans.items.forEachIndexed { index, scan ->
-            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ScanLine(scan, onAction)
-        }
-        if (scans.pageCount > 1) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                TextButton(onClick = { onAction(ScanAction.PreviousPage) }, enabled = scans.page > 0) {
-                    Text(stringResource(R.string.action_previous_page))
-                }
-                Text(stringResource(R.string.scans_page, scans.page + 1, scans.pageCount), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { onAction(ScanAction.NextPage) }, enabled = scans.page < scans.pageCount - 1) {
-                    Text(stringResource(R.string.action_next_page))
-                }
-            }
+        if (scans.items.isNotEmpty()) {
+            ScanList(scans.items, scrollKey = scans.query) { scan -> ScanLine(scan, onAction) }
         }
     }
 }
@@ -114,7 +107,16 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun ScanLine(scan: ScanRow, onAction: (StatusAction) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // A tap outside Rename and Delete selects the scan; the selected one is highlighted.
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(if (scan.selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .selectable(selected = scan.selected, role = Role.RadioButton, onClick = { onAction(ScanAction.Select(scan.name)) })
+            .padding(start = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(scan.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
             val details = listOfNotNull(

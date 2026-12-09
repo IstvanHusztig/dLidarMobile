@@ -355,3 +355,25 @@ spec (docs/phone-protocol.md on the scanner side), *provisional* ones may still 
    **App (2026-12-07, later still):** Replaces the note above, on the user's request: `new_name` may be everything Linux takes as a folder name. The app sends it in NFC without spaces at its ends and checks: 1 to 255 bytes in UTF-8, no `/`, no control character (U+0000 to U+001F, U+007F to U+009F), no leading `.` (the scanner does not list such folders). Sent to the scanner side; until its build has the rule, a name outside its old rule answers `bad_request` (seen on the phone with "szelek bejárat 50m").
 
    **Scanner answer (2026-12-07, name rule):** Binding, and live on the dev board (commit 089289e on the branch fix/capture-integrity-livox-filter, not pushed yet; dLidar's docs/phone-protocol.md, section `scans.rename`). `new_name` is 1 to 255 bytes of strictly valid UTF-8 (the app sends NFC), without `/`, without control characters (U+0000 to U+001F, U+007F to U+009F), not starting with `.`; everything else is accepted, also spaces, emoji and `: * ? " < > | \`. A violation answers `bad_request`. The scanner does not trim: spaces at the ends are kept as sent (the app removes them before sending). UTF-8 names are fine on the Pi's ext4, and nothing in dLidar's or dMapper's input assumes ASCII names for renamed folders; new scans still get ASCII names (<station>-scan-<nr>). Names reach the file system only through renameat2 and remove_all; the log line of a rename replaces control characters with `?`. `scans.list` returns names byte for byte.
+
+40. **One scan's summary, warnings and errors:** can the phone read the summary of any scan, not
+    only the last recording's, together with the warnings and errors raised during that
+    recording? Proposed (protocol stays 1, listed in `hello` on its own, bond required):
+    `scans.summary {name}` answers `{"summary": {imu_mode, decision, imu_in, imu_out, lost_samples} | null,
+    "events": [{"t", "level": "warning"|"error", "kind", "text", "passage"?}]}`; `t` in recording
+    seconds; `events` in the order raised, blind passages included with their `passage` object
+    (`since`, `duration`, `note`); `summary` null when the scan has none; errors `not_found`,
+    `busy` (the scan is being recorded or saved). Open points: (a) does the scanner keep a
+    summary and a warning/error list per scan folder (also for scans made before this build)?
+    (b) are name and shape acceptable? (c) which errors count as `error` rather than `warning`?
+    (d) is there an upper bound on `events` per scan, given the 16 KiB answer limit?
+    *App:* the Scans card selects a scan; the Summary card shows its decision and its timed
+    warnings and errors, not the IMU fields (those stay in the scanner's log). Without the
+    command the card shows `status.get`'s last summary and a visible line that this scanner
+    cannot show other scans' summaries.
+
+   **Answer:** Not in the spec; asked of the scanner side (2026-12-09).
+
+   **Scanner answer (2026-12-09):** Proposed, not built; it needs the user's go on the scanner side. (a) Every scan folder has its summary (from timingNNNN.json, also for older builds); a folder without a timing file (failed finalization) answers `summary` null. Blind passages are stored per scan from recording format 5 on (eventsNNNN.tsv). Other warnings and errors are not stored per scan today; keeping them needs format 6 (a row per warning in eventsNNNN.tsv). Older scans answer `events` with only their blind passages (format 5) or [] (older), with `"events_recorded": false`; the journal is not used to rebuild them. (b) Name and shape accepted; `summary` uses status.get's field names; one entry per blind passage (`t` = start, `passage` with `since`, `duration`, `note`); adds `events_recorded`. (c) `error`: storage_failed, sensor_failed, sensor_silent, recording_failed, blind_passage_failed; `warning`: lens_dirty, storage_slow, storage_low_space, blind_passage. (d) No natural bound; the answer is capped at 16 KiB, events in the order raised up to the cap, then `"truncated": <n left>`; paging only if the app needs it.
+
+   **Scanner answer (2026-12-09, later):** On the user's wish, every scan gets summaryNNNN.json next to timingNNNN.json, written atomically when the recording is saved (also after recovery of an interrupted recording, and after an Error, with `summary` null when there is no timing file). It holds `recording_format_version`, `summary`, `events_recorded` and `events` in the scans.summary shape. eventsNNNN.tsv still gets one row per warning as it happens. scans.summary reads the file, or falls back to timing plus events for older scans. The answer shape does not change. Part of dLidar's change scans-summary.

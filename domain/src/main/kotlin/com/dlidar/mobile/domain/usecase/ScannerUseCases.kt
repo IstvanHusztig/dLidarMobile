@@ -24,6 +24,8 @@ import com.dlidar.mobile.domain.port.ScannerRepository
 import com.dlidar.mobile.domain.result.Outcome
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import com.dlidar.mobile.domain.model.BlindPassage
 
 // One class per use case. They are thin today; rules that belong to a use case go here, not
 // into the ViewModels or the repository.
@@ -42,6 +44,21 @@ class DisconnectScanner(private val repository: ScannerRepository) {
 
 class ObserveScanner(private val repository: ScannerRepository) {
     operator fun invoke(): StateFlow<ScannerSnapshot> = repository.snapshot
+}
+
+/**
+ * Each blind passage that starts while this is collected, once. A passage already open when
+ * collection starts is not new, nor one reported again after a reconnect (same start).
+ */
+class WatchNewBlindPassages(private val repository: ScannerRepository) {
+    operator fun invoke(): Flow<BlindPassage> = flow {
+        var last = repository.snapshot.value.blindPassage?.since
+        repository.snapshot.collect { snapshot ->
+            val passage = snapshot.blindPassage
+            if (passage != null && passage.since != last) emit(passage)
+            last = passage?.since
+        }
+    }
 }
 
 class RefreshStatus(private val repository: ScannerRepository) {

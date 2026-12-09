@@ -43,7 +43,8 @@
     <string name="action_theme_dark">Switch to the dark theme</string>
     <string name="action_dismiss">Dismiss</string>
     <string name="tab_device">Device</string>
-    <string name="tab_info">Info</string>
+    <string name="tab_scans">Scans</string>
+    <string name="scans_not_connected">The scans are shown while the scanner is connected.</string>
     <string name="tab_diagnostics">Diagnostics</string>
     <string name="log_not_available">Scanner logs come in a later version.</string>
     <string name="log_view_scanner">Scanner log</string>
@@ -127,7 +128,7 @@
     <!-- Status: recording -->
     <string name="section_recording">Recording</string>
     <string name="label_state">State</string>
-    <string name="label_chunks">Chunks</string>
+    <string name="blind_passage_banner">Blind passage since %1$s of the recording. Nothing here faces along the passage, so the map may lose its position along it. Walls, pillars or objects across the passage help.</string>
     <string name="label_points">Points</string>
     <string name="label_last_ok">Last recording</string>
     <string name="label_location">Location</string>
@@ -152,19 +153,14 @@
     <string name="sensor_unitree_l2">Unitree L2</string>
     <string name="sensor_livox_mid360s">Livox Mid-360S</string>
     <string name="section_summary">Last recording summary</string>
-    <string name="label_imu_mode">IMU mode</string>
     <string name="label_decision">Decision</string>
-    <string name="label_imu_in">IMU samples in</string>
-    <string name="label_imu_out">IMU samples out</string>
-    <string name="label_lost_samples">Lost samples</string>
-    <string name="imu_mode_sensor">Sensor (normal)</string>
-    <string name="imu_mode_host_aligned">Host aligned (fallback)</string>
-    <string name="imu_mode_auto">Auto (recording too short to decide)</string>
+    <string name="section_summary_of">Summary: %1$s</string>
+    <string name="summary_none">The scanner reports no summary for this scan.</string>
+    <string name="summary_being_recorded">This scan is being recorded; its summary comes when it is saved.</string>
+    <string name="summary_other_scan_unavailable">This scanner can only show the summary of its last recording. Select the newest scan to see it.</string>
     <string name="section_scans">Scans</string>
     <string name="action_refresh_scans">Refresh the scans</string>
-    <string name="action_previous_page">Previous</string>
-    <string name="action_next_page">Next</string>
-    <string name="scans_page">Page %1$d of %2$d</string>
+    <string name="scans_slider">Scroll the scans</string>
     <string name="scans_search">Search</string>
     <string name="scans_no_match">No scan matches.</string>
     <string name="action_save">Save</string>

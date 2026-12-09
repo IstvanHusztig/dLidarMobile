@@ -151,44 +151,72 @@ class ScansViewModelTest {
     }
 
     @Test
-    fun `ten scans a page, with next and previous`() = runTest(dispatcher) {
+    fun `all scans are in one list`() = runTest(dispatcher) {
         fake.scans.clear()
         for (number in 25 downTo 1) fake.scans += FakeScan("x-scan-%02d".format(number))
         val viewModel = viewModel()
 
-        assertEquals(3, viewModel.scans.pageCount)
-        assertEquals(0, viewModel.scans.page)
-        assertEquals((25 downTo 16).map { "x-scan-%02d".format(it) }, viewModel.names)
+        assertEquals((25 downTo 1).map { "x-scan-%02d".format(it) }, viewModel.names)
+    }
 
-        viewModel.onAction(ScanAction.PreviousPage)
-        runCurrent()
-        assertEquals(0, viewModel.scans.page)
-        viewModel.onAction(ScanAction.NextPage)
-        viewModel.onAction(ScanAction.NextPage)
-        viewModel.onAction(ScanAction.NextPage)
-        runCurrent()
-        assertEquals(2, viewModel.scans.page)
-        assertEquals((5 downTo 1).map { "x-scan-%02d".format(it) }, viewModel.names)
+    private val StatusViewModel.selected: List<String> get() = scans.items.filter { it.selected }.map { it.name }
 
-        viewModel.onAction(ScanAction.PreviousPage)
+    @Test
+    fun `the newest scan is selected until the user selects another`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        assertEquals(listOf("c-scan-3"), viewModel.selected)
+
+        viewModel.onAction(ScanAction.Select("a-scan-1"))
         runCurrent()
-        assertEquals(1, viewModel.scans.page)
-        assertEquals("x-scan-15", viewModel.names.first())
+        assertEquals(listOf("a-scan-1"), viewModel.selected)
+        assertEquals("a-scan-1", viewModel.scans.selected)
+
+        // A name that is not listed changes nothing.
+        viewModel.onAction(ScanAction.Select("nothing"))
+        runCurrent()
+        assertEquals("a-scan-1", viewModel.scans.selected)
     }
 
     @Test
-    fun `the search filters by name, whatever the case, and starts at the first page`() = runTest(dispatcher) {
+    fun `a search hides the selection without changing it`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onAction(ScanAction.Select("a-scan-1"))
+        viewModel.onAction(ScanAction.QueryChanged("b-"))
+        runCurrent()
+        assertTrue(viewModel.selected.isEmpty())
+        assertEquals("a-scan-1", viewModel.scans.selected)
+
+        viewModel.onAction(ScanAction.QueryChanged(""))
+        runCurrent()
+        assertEquals(listOf("a-scan-1"), viewModel.selected)
+    }
+
+    @Test
+    fun `a renamed selection stays selected, a deleted one falls back to the newest`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onAction(ScanAction.Select("a-scan-1"))
+        viewModel.onAction(ScanAction.StartRename("a-scan-1"))
+        viewModel.onAction(ScanAction.RenameTextChanged(" barn north "))
+        viewModel.onAction(ScanAction.ConfirmRename)
+        runCurrent()
+        assertEquals(listOf("barn north"), viewModel.selected)
+
+        viewModel.onAction(ScanAction.Delete("barn north"))
+        second(6)
+        assertFalse("barn north" in viewModel.names)
+        assertEquals(listOf(viewModel.names.first()), viewModel.selected)
+    }
+
+    @Test
+    fun `the search filters by name, whatever the case`() = runTest(dispatcher) {
         fake.scans.clear()
         for (number in 25 downTo 1) fake.scans += FakeScan("x-scan-%02d".format(number))
         fake.scans.add(0, FakeScan("Barn north"))
         val viewModel = viewModel()
-        viewModel.onAction(ScanAction.NextPage)
 
         viewModel.onAction(ScanAction.QueryChanged(" barn "))
         runCurrent()
         assertEquals(listOf("Barn north"), viewModel.names)
-        assertEquals(0, viewModel.scans.page)
-        assertEquals(1, viewModel.scans.pageCount)
         assertTrue(viewModel.scans.hasScans)
 
         viewModel.onAction(ScanAction.QueryChanged("scan-1"))

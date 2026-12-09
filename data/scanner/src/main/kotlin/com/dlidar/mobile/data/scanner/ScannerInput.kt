@@ -1,5 +1,6 @@
 package com.dlidar.mobile.data.scanner
 
+import com.dlidar.mobile.domain.model.BlindPassage
 import com.dlidar.mobile.domain.model.Compatibility
 import com.dlidar.mobile.domain.model.ConnectionState
 import com.dlidar.mobile.domain.model.DeviceInfo
@@ -32,11 +33,15 @@ internal sealed interface ScannerInput {
         val freeBytes: Long?,
         val warnings: List<Warning>? = null,
         val summary: RecordingSummary? = null,
+        /** The open blind passage, or null when none is open (or the scanner does not report them). */
+        val blindPassage: BlindPassage? = null,
     ) : ScannerInput
     data class InfoLoaded(val info: DeviceInfo) : ScannerInput
     data class StateChanged(val status: ScannerStatus) : ScannerInput
     data class ProgressReported(val chunks: Long, val points: Long) : ScannerInput
     data class WarningRaised(val warning: Warning) : ScannerInput
+    data class BlindPassageStarted(val passage: BlindPassage) : ScannerInput
+    data object BlindPassageEnded : ScannerInput
     data class SummaryReceived(val summary: RecordingSummary) : ScannerInput
     data class WarningDismissed(val warningId: Long) : ScannerInput
 }

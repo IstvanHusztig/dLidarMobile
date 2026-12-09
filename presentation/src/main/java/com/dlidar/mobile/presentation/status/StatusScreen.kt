@@ -2,14 +2,17 @@ package com.dlidar.mobile.presentation.status
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.Tab
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.dlidar.mobile.domain.model.WifiState
+import com.dlidar.mobile.domain.model.BlindPassage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -102,8 +106,6 @@ fun StatusScreen(
             modifier = if (shutdown != null || delete != null || rename != null) Modifier.clearAndSetSemantics {} else Modifier,
             topBar = {
                 TopAppBar(
-                    // Tall enough for Shutdown and Disconnect, one above the other.
-                    expandedHeight = 96.dp,
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // A long name gives way to the buttons; the dot stays.
@@ -119,28 +121,6 @@ fun StatusScreen(
                     },
                     actions = {
                         if (onToggleTheme != null) ThemeButton(darkTheme, onToggleTheme)
-                        // One column, Shutdown on top. Filled like Start and Stop recording, each
-                        // in its own colour; lower than a full touch target, to sit close together.
-                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                            Column(
-                                Modifier.width(IntrinsicSize.Max).padding(end = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (state.showShutdown) {
-                                    BarButton(
-                                        stringResource(R.string.action_shut_down),
-                                        MaterialTheme.colorScheme.error,
-                                        MaterialTheme.colorScheme.onError,
-                                        enabled = state.canShutDown,
-                                    ) { onAction(StatusAction.ShutDown) }
-                                }
-                                BarButton(
-                                    stringResource(R.string.action_disconnect),
-                                    MaterialTheme.colorScheme.secondary,
-                                    MaterialTheme.colorScheme.onSecondary,
-                                ) { onAction(StatusAction.Disconnect) }
-                            }
-                        }
                     },
                 )
             },
@@ -155,11 +135,7 @@ fun StatusScreen(
                     if (state.notAnswering) Notice(stringResource(R.string.not_answering), MaterialTheme.colorScheme.errorContainer)
                     if (state.refreshError != null) Notice(stringResource(R.string.refresh_failed), MaterialTheme.colorScheme.errorContainer)
                 }
-                PrimaryTabRow(selectedTabIndex = tab.ordinal, modifier = Modifier.padding(top = 8.dp)) {
-                    StatusTab.entries.forEach { entry ->
-                        Tab(selected = tab == entry, onClick = { tab = entry }, text = { Text(stringResource(entry.title)) })
-                    }
-                }
+                TabBar(tab, onSelect = { tab = it })
                 when (tab) {
                     StatusTab.Device -> TabList {
                         items(state.warnings, key = { it.id }) { warning -> WarningCard(warning, onAction) }
@@ -168,13 +144,18 @@ fun StatusScreen(
                         item {
                             // Refreshes what this tab shows: the status and the Wi-Fi row.
                             val canRefresh = state.isLive && !state.updateAppRequired && !state.updateScannerRequired && !state.notAnswering
-                            RecordingCard(state.status, state.freeBytes, state.isLive, onRefresh = { onAction(StatusAction.Refresh) }.takeIf { canRefresh })
+                            RecordingCard(state.status, state.freeBytes, state.isLive, state.blindPassage, onRefresh = { onAction(StatusAction.Refresh) }.takeIf { canRefresh })
                         }
-                        state.scans?.takeIf { state.isLive }?.let { scans -> item { ScansCard(scans, onAction) } }
-                        state.summary?.let { summary -> item { SummaryCard(summary) } }
-                    }
-                    StatusTab.Info -> TabList {
                         item { ScannerCard(state) }
+                        item { DeviceButtons(state, onAction) }
+                    }
+                    StatusTab.Scans -> TabList {
+                        state.scans?.takeIf { state.isLive }?.let { scans -> item { ScansCard(scans, onAction) } }
+                        val scans = state.scans?.takeIf { state.isLive && it.supported && it.selected != null }
+                        if (scans != null || state.summary != null) item { SummaryCard(state.summary, scans) }
+                        if (state.scans?.takeIf { state.isLive } == null && state.summary == null) {
+                            item { Text(stringResource(R.string.scans_not_connected), style = MaterialTheme.typography.bodyMedium) }
+                        }
                     }
                     StatusTab.Diagnostics -> Box(Modifier.fillMaxSize()) {
                         if (diagnosticsTab != null) diagnosticsTab()
@@ -188,6 +169,35 @@ fun StatusScreen(
             delete != null -> DeleteOverlay(delete, onAction)
             rename != null -> RenameOverlay(rename, onAction)
         }
+    }
+}
+
+/**
+ * Shut down and Disconnect, side by side at the end of the Device tab. Shut down is shown once
+ * hello is answered, switched off when the scanner does not take it.
+ */
+@Composable
+private fun DeviceButtons(state: StatusUiState, onAction: (StatusAction) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        if (state.showShutdown) {
+            Button(
+                onClick = { onAction(StatusAction.ShutDown) },
+                enabled = state.canShutDown,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+                modifier = Modifier.weight(1f),
+            ) { Text(stringResource(R.string.action_shut_down)) }
+        }
+        Button(
+            onClick = { onAction(StatusAction.Disconnect) },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary,
+            ),
+            modifier = Modifier.weight(1f),
+        ) { Text(stringResource(R.string.action_disconnect)) }
     }
 }
 
@@ -252,21 +262,50 @@ internal fun OverlayCard(announce: Boolean = true, content: @Composable ColumnSc
     }
 }
 
-/** A button of the top bar's column: as wide as the column, filled with its own colour. */
+/**
+ * The tabs, each as wide as its title with little space around it, so every title fits on one
+ * line also with large fonts; if they still do not fit, the bar scrolls sideways.
+ */
 @Composable
-private fun BarButton(text: String, color: Color, onColor: Color, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),
-        contentPadding = PaddingValues(horizontal = 14.dp),
-        modifier = Modifier.fillMaxWidth().height(36.dp),
-    ) { Text(text, maxLines = 1, softWrap = false) }
+private fun TabBar(selected: StatusTab, onSelect: (StatusTab) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            StatusTab.entries.forEach { entry ->
+                val active = entry == selected
+                Column(
+                    Modifier
+                        .selectable(selected = active, role = Role.Tab, onClick = { onSelect(entry) })
+                        .padding(horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        stringResource(entry.title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                    Box(
+                        Modifier
+                            .width(IntrinsicSize.Min)
+                            .height(3.dp)
+                            .fillMaxWidth()
+                            .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)),
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
 }
 
 private enum class StatusTab(@StringRes val title: Int) {
     Device(R.string.tab_device),
-    Info(R.string.tab_info),
+    Scans(R.string.tab_scans),
     Diagnostics(R.string.tab_diagnostics),
 }
 
@@ -400,11 +439,19 @@ private fun commandFailureText(failure: StatusUiState.CommandFailure): String = 
 }
 
 @Composable
-private fun RecordingCard(status: ScannerStatus?, freeBytes: Long?, isLive: Boolean, onRefresh: (() -> Unit)?) {
+private fun RecordingCard(
+    status: ScannerStatus?,
+    freeBytes: Long?,
+    isLive: Boolean,
+    blindPassage: BlindPassage?,
+    onRefresh: (() -> Unit)?,
+) {
     val waiting = stringResource(R.string.value_waiting)
     InfoCard(stringResource(R.string.section_recording), action = onRefresh?.let { { RefreshButton(onClick = it) } }) {
+        // Only while live: a dropped link may have missed the end; status.get corrects it on reconnect.
+        blindPassage?.takeIf { isLive }?.let { BlindPassageBanner(it) }
         Field(stringResource(R.string.label_state), status?.state?.let { recordingStateLabel(it) } ?: waiting, emphasize = isLive)
-        Field(stringResource(R.string.label_chunks), status?.chunks?.let(Formatters::count) ?: waiting)
+        // App choice: the points show the progress; the chunk count is not shown.
         Field(stringResource(R.string.label_points), status?.points?.let(Formatters::count) ?: waiting)
         Field(
             stringResource(R.string.label_last_ok),
@@ -420,6 +467,23 @@ private fun RecordingCard(status: ScannerStatus?, freeBytes: Long?, isLive: Bool
             },
         )
     }
+}
+
+/** Yellow, read aloud by TalkBack when it appears; it goes when the scanner reports the end. */
+@Composable
+private fun BlindPassageBanner(passage: BlindPassage) {
+    val colors = DLidarColors.status
+    Text(
+        stringResource(R.string.blind_passage_banner, Formatters.recordingTime(passage.since)),
+        color = colors.onCaution,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(colors.caution)
+            .padding(12.dp)
+            .semantics { liveRegion = LiveRegionMode.Assertive },
+    )
 }
 
 @Composable
@@ -439,13 +503,27 @@ private fun WarningCard(warning: Warning, onAction: (StatusAction) -> Unit) {
 }
 
 @Composable
-private fun SummaryCard(summary: RecordingSummary) {
-    InfoCard(stringResource(R.string.section_summary)) {
-        Field(stringResource(R.string.label_imu_mode), imuModeLabel(summary.imuMode))
-        Field(stringResource(R.string.label_decision), summary.decision)
-        Field(stringResource(R.string.label_imu_in), Formatters.count(summary.imuIn))
-        Field(stringResource(R.string.label_imu_out), Formatters.count(summary.imuOut))
-        Field(stringResource(R.string.label_lost_samples), Formatters.count(summary.lostSamples))
+/**
+ * The selected scan's summary. Until the scanner can give any scan's summary (open question 40)
+ * only the last recording's is known: it belongs to the newest scan, and for another scan the
+ * card says so instead of hiding. The IMU mode and counts are for debugging and stay in the log.
+ */
+private fun SummaryCard(summary: RecordingSummary?, scans: ScansUi?) {
+    val selected = scans?.selected
+    val title = selected?.let { stringResource(R.string.section_summary_of, it) } ?: stringResource(R.string.section_summary)
+    InfoCard(title) {
+        val line = when {
+            selected == null -> null
+            scans.selectedRecording -> R.string.summary_being_recorded
+            selected != scans.newest -> R.string.summary_other_scan_unavailable
+            summary == null -> R.string.summary_none
+            else -> null
+        }
+        if (line != null) {
+            Text(stringResource(line), style = MaterialTheme.typography.bodyMedium)
+        } else if (summary != null) {
+            Field(stringResource(R.string.label_decision), summary.decision)
+        }
     }
 }
 
@@ -529,9 +607,17 @@ private fun SectionTitle(title: String) {
 
 @Composable
 private fun Field(label: String, value: String, emphasize: Boolean = false) {
+    // The label keeps its width; a long value (a scan path) wraps on the right instead of
+    // squeezing the label to one letter a line.
     Row(Modifier.fillMaxWidth()) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = if (emphasize) FontWeight.SemiBold else null)
+        Text(label, modifier = Modifier.padding(end = 16.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+        Text(
+            value,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (emphasize) FontWeight.SemiBold else null,
+            textAlign = TextAlign.End,
+        )
     }
 }
 
@@ -540,14 +626,6 @@ private fun Notice(text: String, color: Color) {
     Card(colors = CardDefaults.cardColors(containerColor = color), modifier = Modifier.fillMaxWidth()) {
         Text(text, modifier = Modifier.padding(16.dp))
     }
-}
-
-@Composable
-private fun imuModeLabel(raw: String): String = when (raw) {
-    "sensor" -> stringResource(R.string.imu_mode_sensor)
-    "host_aligned" -> stringResource(R.string.imu_mode_host_aligned)
-    "auto" -> stringResource(R.string.imu_mode_auto)
-    else -> raw
 }
 
 @Composable

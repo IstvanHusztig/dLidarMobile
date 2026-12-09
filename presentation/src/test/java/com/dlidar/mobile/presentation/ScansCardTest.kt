@@ -3,7 +3,17 @@ package com.dlidar.mobile.presentation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import com.dlidar.mobile.presentation.status.SCAN_SLIDER_TAG
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -57,14 +67,20 @@ class ScansCardTest {
         scans = scans,
     )
 
+    /** The tab and the card are both called Scans; the tab is the selectable one. */
+    private val scansTab = hasText("Scans") and isSelectable()
+    private val scansTitle = hasText("Scans") and !isSelectable()
+
+    private fun openScansTab() = compose.onNode(scansTab).performClick()
+
     @Test
-    fun `the scans are listed under the recording card, newest on top, with rename and delete`() {
+    fun `the scans are listed on the Scans tab, newest on top, with rename and delete`() {
         val actions = mutableListOf<StatusAction>()
         compose.setContent { StatusScreen(state(list), onAction = { actions += it }) }
+        openScansTab()
 
-        val recording = compose.onNodeWithText("Recording").fetchSemanticsNode().boundsInRoot
-        val tops = listOf("Scans", "c-scan-3", "b-scan-2", "a-scan-1").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
-        assertTrue(tops.first() > recording.bottom)
+        val tops = listOf(scansTitle, hasText("c-scan-3"), hasText("b-scan-2"), hasText("a-scan-1"))
+            .map { compose.onNode(it).fetchSemanticsNode().boundsInRoot.top }
         assertEquals(tops.sorted(), tops)
         compose.onNodeWithText("recording  ", substring = true).assertExists()
 
@@ -81,6 +97,7 @@ class ScansCardTest {
     fun `the card says what it cannot show`() {
         var scans by mutableStateOf<ScansUi?>(ScansUi(supported = false))
         compose.setContent { StatusScreen(state(scans), onAction = {}) }
+        openScansTab()
         compose.onNodeWithText("This scanner cannot list scans.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Refresh the scans").assertDoesNotExist()
 
@@ -96,19 +113,23 @@ class ScansCardTest {
         compose.onNodeWithText("a-scan-1").assertIsDisplayed()
 
         scans = null
-        compose.onNodeWithText("Scans").assertDoesNotExist()
+        compose.onNode(scansTitle).assertDoesNotExist()
+        compose.onNodeWithText("The scans are shown while the scanner is connected.").assertIsDisplayed()
     }
 
     @Test
-    fun `the card has a search field and pages`() {
+    fun `the card has a search field`() {
         val actions = mutableListOf<StatusAction>()
         var scans by mutableStateOf(list)
         compose.setContent { StatusScreen(state(scans), onAction = { actions += it }) }
+        openScansTab()
 
-        // One page: no page buttons.
-        compose.onNodeWithText("Next").assertDoesNotExist()
+        // Three scans fit: the list is only as tall as they are, and the slider is still there.
+        val area = compose.onNodeWithTag(SCAN_SLIDER_TAG).fetchSemanticsNode().boundsInRoot.height
+        val first = compose.onNodeWithText("c-scan-3").fetchSemanticsNode().boundsInRoot.height
+        assertTrue(area < first * 4)
         // In the header, beside the title.
-        val title = compose.onNodeWithText("Scans").fetchSemanticsNode().boundsInRoot
+        val title = compose.onNode(scansTitle).fetchSemanticsNode().boundsInRoot
         val search = compose.onNodeWithContentDescription("Search").fetchSemanticsNode().boundsInRoot
         assertTrue(search.left > title.right && search.top < title.bottom && search.bottom > title.top)
         compose.onNodeWithContentDescription("Search").performTextReplacement("barn")
@@ -117,17 +138,54 @@ class ScansCardTest {
         scans = list.copy(query = "barn", items = emptyList())
         compose.onNodeWithText("No scan matches.").assertIsDisplayed()
         compose.onNodeWithText("No scans yet.").assertDoesNotExist()
+    }
 
-        actions.clear()
-        scans = list.copy(page = 0, pageCount = 3)
-        compose.onNodeWithText("Page 1 of 3").assertIsDisplayed()
-        compose.onNodeWithText("Previous").assertIsNotEnabled()
-        compose.onNodeWithText("Next").assertIsEnabled().performClick()
-        scans = list.copy(page = 2, pageCount = 3)
-        compose.onNodeWithText("Page 3 of 3").assertIsDisplayed()
-        compose.onNodeWithText("Next").assertIsNotEnabled()
-        compose.onNodeWithText("Previous").assertIsEnabled().performClick()
-        assertEquals(listOf(ScanAction.NextPage, ScanAction.PreviousPage), actions.toList())
+    private val many = ScansUi(
+        supported = true,
+        hasScans = true,
+        items = (25 downTo 1).map { row("x-scan-%02d".format(it)) },
+    )
+
+    @Test
+    fun `the list is at most five rows tall, and a swipe or the slider moves it`() {
+        compose.setContent { StatusScreen(state(many), onAction = {}) }
+        openScansTab()
+
+        compose.onNodeWithText("x-scan-25").assertIsDisplayed()
+        compose.onNodeWithText("x-scan-01").assertIsNotDisplayed()
+        // Five rows: the area is about five times the first row, with its dividers.
+        val area = compose.onNodeWithTag(SCAN_SLIDER_TAG).fetchSemanticsNode().boundsInRoot.height
+        val first = compose.onNodeWithText("x-scan-25").fetchSemanticsNode().boundsInRoot.height
+        assertTrue(area > first * 4 && area < first * 6)
+        compose.onNodeWithText("x-scan-20").assertIsNotDisplayed()
+
+        // A swipe over the list moves it.
+        compose.onNodeWithText("x-scan-23").performTouchInput { swipeUp() }
+        compose.onNodeWithText("x-scan-25").assertIsNotDisplayed()
+        compose.onNodeWithTag(SCAN_SLIDER_TAG).performTouchInput { swipeUp() }
+        compose.onNodeWithText("x-scan-25").assertIsDisplayed()
+
+        // Dragging the thumb to the bottom shows the oldest scans.
+        compose.onNodeWithTag(SCAN_SLIDER_TAG).performTouchInput {
+            down(Offset(centerX, 1f))
+            moveTo(Offset(centerX, height * 3f))
+            up()
+        }
+        compose.onNodeWithText("x-scan-01").assertIsDisplayed()
+        compose.onNodeWithText("x-scan-25").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun `a tap on a row selects it, and the selected row says so`() {
+        val actions = mutableListOf<StatusAction>()
+        val selected = list.copy(selected = "c-scan-3", items = list.items.map { it.copy(selected = it.name == "c-scan-3") })
+        compose.setContent { StatusScreen(state(selected), onAction = { actions += it }) }
+        openScansTab()
+
+        // The row merges its texts, so it is found by its name.
+        compose.onNode(isSelected() and hasText("c-scan-3")).assertExists()
+        compose.onNode(isSelectable() and hasText("b-scan-2")).assertIsNotSelected().performClick()
+        assertEquals(listOf<StatusAction>(ScanAction.Select("b-scan-2")), actions.toList())
     }
 
     @Test
@@ -163,7 +221,9 @@ class ScansCardTest {
         val actions = mutableListOf<StatusAction>()
         var scans by mutableStateOf(list)
         compose.setContent { StatusScreen(state(scans), onAction = { actions += it }) }
-        val covered = listOf("Disconnect", "Shutdown", "Info")
+        openScansTab()
+        // The other tabs, and another scan's Delete.
+        val covered = listOf("Device", "Diagnostics")
         val places = covered.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.center } +
             compose.onNodeWithContentDescription("Delete b-scan-2").fetchSemanticsNode().boundsInRoot.center
 

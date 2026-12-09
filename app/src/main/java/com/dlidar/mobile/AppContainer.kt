@@ -27,6 +27,7 @@ import com.dlidar.mobile.domain.usecase.ScanWifiNetworks
 import com.dlidar.mobile.domain.usecase.ShutDownScanner
 import com.dlidar.mobile.domain.usecase.StartRecording
 import com.dlidar.mobile.domain.usecase.StopRecording
+import com.dlidar.mobile.domain.usecase.WatchNewBlindPassages
 import com.dlidar.mobile.infra.ble.AndroidBleTransport
 import com.dlidar.mobile.infra.ble.BleScannerFinder
 import com.dlidar.mobile.infra.wifi.AndroidWifiNetworkScanner
@@ -76,6 +77,7 @@ class AppContainer(context: Context) {
     val themeSetting = ThemeSetting(context)
 
     init {
+        BlindPassageVibration(context, WatchNewBlindPassages(repository)).start(appScope)
         DebugTools.start(this)
     }
 }

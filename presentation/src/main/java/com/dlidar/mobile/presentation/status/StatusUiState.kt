@@ -1,5 +1,6 @@
 package com.dlidar.mobile.presentation.status
 
+import com.dlidar.mobile.domain.model.BlindPassage
 import com.dlidar.mobile.domain.model.Compatibility
 import com.dlidar.mobile.domain.model.ConnectionState
 import com.dlidar.mobile.domain.model.DeviceInfo
@@ -29,6 +30,8 @@ data class StatusUiState(
     val info: DeviceInfo? = null,
     val warnings: List<Warning> = emptyList(),
     val summary: RecordingSummary? = null,
+    /** The open blind passage, shown as a banner in the Recording card. */
+    val blindPassage: BlindPassage? = null,
     val refreshError: DomainError? = null,
     /** Start and Stop are shown: live, and the scanner takes the commands. */
     val showRecordingControls: Boolean = false,
@@ -109,6 +112,7 @@ data class StatusUiState(
                 info = snapshot.info,
                 warnings = snapshot.warnings,
                 summary = snapshot.lastSummary,
+                blindPassage = snapshot.blindPassage,
                 refreshError = refreshError,
                 showRecordingControls = controls,
                 canStart = controls && !sending && recordingState != null && RecordingControl.canStart(recordingState),

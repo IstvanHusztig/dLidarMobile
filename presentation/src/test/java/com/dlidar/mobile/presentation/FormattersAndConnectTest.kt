@@ -44,6 +44,13 @@ class FormattersAndConnectTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
+    fun `recording time is m colon ss, with hours from an hour`() {
+        assertEquals("0:00", Formatters.recordingTime(-1.0))
+        assertEquals("1:12", Formatters.recordingTime(72.9))
+        assertEquals("1:00:05", Formatters.recordingTime(3605.0))
+    }
+
+    @Test
     fun `bytes use decimal units`() {
         assertEquals("999 B", Formatters.bytes(999, Locale.US))
         assertEquals("1.5 kB", Formatters.bytes(1_500, Locale.US))

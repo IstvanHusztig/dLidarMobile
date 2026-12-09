@@ -42,7 +42,8 @@ internal class ScansController(
     private data class Data(
         val scans: List<Scan> = emptyList(),
         val query: String = "",
-        val page: Int = 0,
+        /** The scan the user selected; null, or a name no longer listed, means the newest. */
+        val selected: String? = null,
         val loading: Boolean = false,
         /** A read has ended, well or not; before that the card says it is reading. */
         val loaded: Boolean = false,
@@ -94,11 +95,11 @@ internal class ScansController(
                 data.update { it.copy(deleteNotConfirmed = null) }
                 reload()
             }
-            // A new search starts at its first page.
-            is ScanAction.QueryChanged -> data.update { it.copy(query = action.text, page = 0) }
-            // From the page shown, which can be an earlier one than the page kept when the list got shorter.
-            ScanAction.NextPage -> turnPage(1)
-            ScanAction.PreviousPage -> turnPage(-1)
+            // The card scrolls a new search to its top.
+            is ScanAction.QueryChanged -> data.update { it.copy(query = action.text) }
+            is ScanAction.Select -> data.update { current ->
+                if (current.scans.any { it.name == action.name }) current.copy(selected = action.name) else current
+            }
             is ScanAction.StartRename -> if (!busy && !shutdownActive() && row(action.name)?.canRename == true) {
                 data.update { it.copy(rename = RenameUi(action.name, action.name, problem(action.name, action.name))) }
             }
@@ -111,11 +112,6 @@ internal class ScansController(
             is ScanAction.Delete -> startDelete(action.name)
             ScanAction.CancelDelete -> cancelDelete()
         }
-    }
-
-    private fun turnPage(step: Int) {
-        val shown = toUi(observeScanner().value, data.value) ?: return
-        data.update { it.copy(page = (shown.page + step).coerceIn(0, shown.pageCount - 1)) }
     }
 
     /** The screen is left; the next visit starts clean. */
@@ -139,15 +135,15 @@ internal class ScansController(
         val idle = data.delete == null && data.rename?.sending != true
         val query = data.query.trim()
         val matching = if (query.isEmpty()) data.scans else data.scans.filter { it.name.contains(query, ignoreCase = true) }
-        val pageCount = ((matching.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
-        val page = data.page.coerceIn(0, pageCount - 1)
+        val selected = selectedName(data)
         return ScansUi(
             supported = snapshot.canListScans,
             query = data.query,
             hasScans = data.scans.isNotEmpty(),
-            page = page,
-            pageCount = pageCount,
-            items = matching.drop(page * PAGE_SIZE).take(PAGE_SIZE).map { scan ->
+            selected = selected,
+            newest = data.scans.firstOrNull()?.name,
+            selectedRecording = data.scans.any { it.name == selected && it.recording },
+            items = matching.map { scan ->
                 ScanRow(
                     name = scan.name,
                     modified = scan.modified,
@@ -155,6 +151,7 @@ internal class ScansController(
                     recording = scan.recording,
                     canRename = snapshot.canRenameScans && !scan.recording && idle,
                     canDelete = snapshot.canDeleteScans && !scan.recording && idle,
+                    selected = scan.name == selected,
                 )
             },
             loading = data.loading || (snapshot.canListScans && !data.loaded),
@@ -165,13 +162,17 @@ internal class ScansController(
         )
     }
 
+    /** The user's choice while it is listed, else the newest scan; a search does not change it. */
+    private fun selectedName(data: Data): String? =
+        data.selected?.takeIf { name -> data.scans.any { it.name == name } } ?: data.scans.firstOrNull()?.name
+
     private fun row(name: String): ScanRow? = toUi(observeScanner().value, data.value)?.items?.firstOrNull { it.name == name }
 
     private fun problem(text: String, current: String) =
         ScanName.check(text, current, data.value.scans.map { it.name }.filter { it != current })
 
     /**
-     * Reads the whole list, one answer after the other, because the pages and the search work
+     * Reads the whole list, one answer after the other, because the list and the search work
      * on all scans. The newest read wins; the last list stays shown until this one is complete.
      */
     private fun reload() {
@@ -211,7 +212,11 @@ internal class ScansController(
             val others = data.value.scans.map { it.name }.filter { it != rename.name }
             when (useCases.rename(rename.name, rename.text, others)) {
                 is Outcome.Ok -> {
-                    data.update { it.copy(rename = null) }
+                    // A renamed selection stays selected under its new name.
+                    data.update { current ->
+                        val follows = selectedName(current) == rename.name
+                        current.copy(rename = null, selected = if (follows) ScanName.normalize(rename.text) else current.selected)
+                    }
                     reload()
                 }
                 is Outcome.Failed -> {
@@ -237,8 +242,13 @@ internal class ScansController(
             }
             data.update { it.copy(delete = DeleteStep.Sending(name)) }
             when (useCases.delete(name)) {
+                // A deleted selection falls back to the newest scan.
                 is Outcome.Ok -> data.update { current ->
-                    current.copy(delete = null, scans = current.scans.filter { it.name != name })
+                    current.copy(
+                        delete = null,
+                        scans = current.scans.filter { it.name != name },
+                        selected = current.selected.takeIf { it != name },
+                    )
                 }
                 is Outcome.Failed -> data.update { it.copy(delete = null, deleteNotConfirmed = name) }
             }
@@ -254,9 +264,6 @@ internal class ScansController(
     }
 
     private companion object {
-        /** Scans shown on one page of the card. */
-        const val PAGE_SIZE = 10
-
         /** App choice: answers read for one list, 50 scans each; the rest is not shown. */
         const val MAX_REQUESTS = 40
     }

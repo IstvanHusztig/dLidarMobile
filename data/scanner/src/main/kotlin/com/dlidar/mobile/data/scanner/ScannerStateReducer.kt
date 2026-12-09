@@ -32,7 +32,12 @@ internal object ScannerStateReducer {
             freeBytes = input.freeBytes,
             warnings = input.warnings?.let { mergeWarnings(snapshot.warnings, it) } ?: snapshot.warnings,
             lastSummary = input.summary?.let { keepTimeIfSame(snapshot.lastSummary, it) } ?: snapshot.lastSummary,
+            // Spec: status.get carries the open stretch, so it also corrects a missed start or end.
+            blindPassage = input.blindPassage,
         )
+        is ScannerInput.BlindPassageStarted -> snapshot.copy(blindPassage = input.passage)
+        // Spec: one stretch is open at a time, so an end closes it.
+        ScannerInput.BlindPassageEnded -> snapshot.copy(blindPassage = null)
         is ScannerInput.InfoLoaded -> snapshot.copy(info = input.info)
         // App choice: the state event has no free_bytes, so the last known value stays.
         is ScannerInput.StateChanged -> snapshot.copy(status = input.status)

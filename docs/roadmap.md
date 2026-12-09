@@ -49,6 +49,10 @@ Each milestone names the scanner-side answers it needs (numbers refer to
   with a search, with rename and a delete behind a 5-second countdown (open question 39).
   The list was read from the dev board on the phone; a real rename and delete are not yet
   tested there.
+- **Built (2026-12-09):** the Scans card's pages are replaced by a list at most ten rows tall,
+  moved only by a slider at its right edge (a swipe scrolls the screen). A tap selects a scan,
+  the newest by default. The Summary card follows the selection once the scanner has
+  `scans.summary` (open question 40; dLidar's change scans-summary awaits approval).
 
 ## 7. Release
 - Release signing, CI (build and tests on every push), Play Store listing.

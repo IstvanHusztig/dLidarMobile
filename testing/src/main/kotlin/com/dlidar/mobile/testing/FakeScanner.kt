@@ -156,6 +156,8 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
     /** The current or last recording's warnings, as status.get reports them. */
     private val recentWarnings = ArrayDeque<JsonObject>()
     private var lastSummary: JsonObject? = null
+    /** The open blind passage, as status.get reports it. */
+    private var openPassage: JsonObject? = null
 
     val commandNames: List<String> get() = requests.map { it["cmd"]!!.jsonPrimitive.content }
 
@@ -218,6 +220,40 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         recentWarnings += warning
         while (recentWarnings.size > MAX_STATUS_WARNINGS) recentWarnings.removeFirst()
         emitEvent("warning", warning)
+    }
+
+    /** Opens a blind passage that started at [since] (recording seconds), as dLidar announces it. */
+    fun blindPassage(since: Double, decidedAt: Double = since + 3) {
+        val passage = passageJson(t = since, decidedAt = decidedAt, since = since)
+        openPassage = passage
+        emitEvent("warning", buildJsonObject {
+            put("kind", "blind_passage")
+            put("text", "WARNING: blind passage along (0.98, 0.10, 0.05) since $since s")
+            put("passage", passage)
+        })
+    }
+
+    /** Ends the open blind passage; the stretch after it started at [recoveredAt]. */
+    fun blindPassageEnd(recoveredAt: Double, note: String? = null) {
+        val since = openPassage?.get("since")?.jsonPrimitive?.content?.toDouble() ?: recoveredAt
+        openPassage = null
+        emitEvent("warning", buildJsonObject {
+            put("kind", "blind_passage_end")
+            put("text", "blind passage ended after ${recoveredAt - since} s")
+            put("passage", JsonObject(passageJson(t = recoveredAt, decidedAt = recoveredAt + 3, since = since) + mapOf("duration" to JsonPrimitive(recoveredAt - since))))
+            if (note != null) put("note", note)
+        })
+    }
+
+    private fun passageJson(t: Double, decidedAt: Double, since: Double) = buildJsonObject {
+        put("t", t)
+        put("decided_t", decidedAt)
+        put("since", since)
+        put("axis", JsonArray(listOf(JsonPrimitive(0.98), JsonPrimitive(0.10), JsonPrimitive(0.05))))
+        put("reading", "l_min")
+        put("value", 3.2)
+        put("l_min", 3.2)
+        put("ratio", 0.004)
     }
 
     fun summary(imuMode: String = "fused", decision: String = "keep", imuIn: Long = 1000, imuOut: Long = 998, lostSamples: Long = 2) {
@@ -608,6 +644,7 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         status.toResult() + mapOf(
             "warnings" to JsonArray(recentWarnings.toList()),
             "summary" to (lastSummary ?: JsonNull),
+            "blind_passage" to (openPassage ?: JsonNull),
         ),
     )
 

@@ -199,7 +199,7 @@ class ScannerRepositoryImpl(
             synchronized(lock) {
                 if (current !== this) return
                 if (warnings != null) dismissed.retainAll(warnings.map { it.key }.toSet())
-                reduce(ScannerInput.StatusLoaded(ProtocolMappers.status(dto), dto.freeBytes, warnings?.filterNot { it.key in dismissed }, summary))
+                reduce(ScannerInput.StatusLoaded(ProtocolMappers.status(dto), dto.freeBytes, warnings?.filterNot { it.key in dismissed }, summary, dto.blindPassage?.let(ProtocolMappers::blindPassage)))
             }
         }
 

@@ -3,6 +3,8 @@ package com.dlidar.mobile.data.scanner
 import com.dlidar.mobile.data.protocol.session.CallFailure
 import com.dlidar.mobile.data.protocol.codec.ErrorCode
 import com.dlidar.mobile.data.scanner.dto.InfoDto
+import com.dlidar.mobile.data.scanner.dto.PassageDto
+import com.dlidar.mobile.domain.model.BlindPassage
 import com.dlidar.mobile.data.scanner.dto.RecordingCommandDto
 import com.dlidar.mobile.data.scanner.dto.StateEventDto
 import com.dlidar.mobile.data.scanner.dto.StatusDto
@@ -49,6 +51,8 @@ internal object ProtocolMappers {
     fun status(dto: StatusDto) = ScannerStatus(recordingState(dto.state), dto.chunks, dto.points, dto.lastOk, dto.location)
 
     fun status(dto: StateEventDto) = ScannerStatus(recordingState(dto.state), dto.chunks, dto.points, dto.lastOk, dto.location)
+
+    fun blindPassage(dto: PassageDto) = BlindPassage(since = dto.since ?: dto.t, decidedAt = dto.decidedT)
 
     fun info(dto: InfoDto) = DeviceInfo(dto.version, sensor(dto.sensor), dto.sensorModel, dto.recordingFormat, dto.protocol, dto.hostname?.takeIf { it.isNotBlank() })
 

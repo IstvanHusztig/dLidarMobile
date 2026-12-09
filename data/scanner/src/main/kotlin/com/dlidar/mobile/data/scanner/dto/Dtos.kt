@@ -78,6 +78,17 @@ internal data class StatusDto(
     val warnings: List<WarningDto>? = null,
     /** The last recording's summary; null before the first recording. */
     val summary: SummaryDto? = null,
+    /** The open blind passage; null when none is open or the scanner is older. */
+    @SerialName("blind_passage") val blindPassage: PassageDto? = null,
+)
+
+/** The "passage" object of the blind-passage warnings and of status.get. Seconds on the recording's clock. */
+@Serializable
+internal data class PassageDto(
+    val t: Double,
+    @SerialName("decided_t") val decidedT: Double,
+    /** The stretch's start. Early dev builds leave it out; on a start event it equals [t]. */
+    val since: Double? = null,
 )
 
 @Serializable
@@ -104,6 +115,8 @@ internal data class InfoDto(
 internal data class WarningDto(
     val kind: String,
     val text: String,
+    /** Only on the blind-passage kinds. */
+    val passage: PassageDto? = null,
 )
 
 @Serializable

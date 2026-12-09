@@ -7,15 +7,18 @@ import java.time.Instant
 data class ScansUi(
     /** The scanner takes scans.list; otherwise the card only says that it cannot list scans. */
     val supported: Boolean = false,
-    /** The scans of the page shown, of those that match [query]. */
+    /** All scans that match [query], newest first. */
     val items: List<ScanRow> = emptyList(),
     /** What the user typed into the search field; scans whose name contains it are shown. */
     val query: String = "",
     /** The scanner holds at least one scan, whatever the search shows. */
     val hasScans: Boolean = false,
-    /** The page shown, from 0. */
-    val page: Int = 0,
-    val pageCount: Int = 1,
+    /** The selected scan's name, also when the search hides it; null while there is no scan. */
+    val selected: String? = null,
+    /** The newest scan's name: the last recording, whose summary status.get gives. */
+    val newest: String? = null,
+    /** The selected scan is being recorded or saved. */
+    val selectedRecording: Boolean = false,
     val loading: Boolean = false,
     /** The last read failed; [items] are the last list that was read. */
     val readFailed: Boolean = false,
@@ -35,6 +38,7 @@ data class ScanRow(
     val recording: Boolean,
     val canRename: Boolean,
     val canDelete: Boolean,
+    val selected: Boolean = false,
 )
 
 data class RenameUi(
@@ -61,8 +65,7 @@ sealed interface DeleteStep {
 sealed interface ScanAction : StatusAction {
     data object Refresh : ScanAction
     data class QueryChanged(val text: String) : ScanAction
-    data object NextPage : ScanAction
-    data object PreviousPage : ScanAction
+    data class Select(val name: String) : ScanAction
     data class StartRename(val name: String) : ScanAction
     data class RenameTextChanged(val text: String) : ScanAction
     data object ConfirmRename : ScanAction

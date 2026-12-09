@@ -8,6 +8,9 @@
         android:name="android.permission.ACCESS_FINE_LOCATION"
         tools:remove="android:maxSdkVersion" />
 
+    <!-- One vibration when the scanner reports a blind passage. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application
         android:name=".DLidarApplication"
         android:allowBackup="false"

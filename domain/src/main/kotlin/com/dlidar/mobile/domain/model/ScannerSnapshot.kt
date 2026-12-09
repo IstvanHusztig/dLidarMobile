@@ -28,4 +28,6 @@ data class ScannerSnapshot(
     val info: DeviceInfo? = null,
     val warnings: List<Warning> = emptyList(),
     val lastSummary: RecordingSummary? = null,
+    /** The open blind passage; null when there is none (or the scanner does not report them). */
+    val blindPassage: BlindPassage? = null,
 )

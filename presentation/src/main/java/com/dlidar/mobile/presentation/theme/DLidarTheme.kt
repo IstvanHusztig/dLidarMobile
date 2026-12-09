@@ -32,6 +32,9 @@ data class StatusColors(
     val connected: Color,
     val connecting: Color,
     val warning: Color,
+    /** Yellow background for a caution banner, the same in both themes; [onCaution] is its text. */
+    val caution: Color = Color(0xFFFFCB45),
+    val onCaution: Color = Color.Black,
 )
 
 object DLidarColors {

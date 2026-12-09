@@ -12,8 +12,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import com.dlidar.mobile.domain.model.BlindPassage
 import com.dlidar.mobile.domain.model.Compatibility
 import com.dlidar.mobile.domain.model.ConnectionState
 import com.dlidar.mobile.domain.model.DeviceInfo
@@ -27,6 +29,8 @@ import com.dlidar.mobile.domain.model.SensorType
 import com.dlidar.mobile.domain.model.Warning
 import com.dlidar.mobile.domain.model.WarningKind
 import com.dlidar.mobile.domain.result.DomainError
+import com.dlidar.mobile.presentation.status.ScanRow
+import com.dlidar.mobile.presentation.status.ScansUi
 import com.dlidar.mobile.presentation.status.StatusAction
 import com.dlidar.mobile.presentation.status.StatusScreen
 import com.dlidar.mobile.presentation.status.StatusUiState
@@ -59,7 +63,19 @@ class StatusScreenTest {
     )
 
     @Test
-    fun `the Device tab shows state, counts, unknown free space, warning text and summary, Info shows the scanner`() {
+    fun `an open blind passage shows a banner in the Recording card, and chunks are not shown`() {
+        var state by mutableStateOf(live.copy(blindPassage = BlindPassage(since = 72.4, decidedAt = 75.0)))
+        compose.setContent { StatusScreen(state, onAction = {}) }
+
+        compose.onNodeWithText("Blind passage since 1:12", substring = true).assertExists()
+        compose.onNodeWithText("Chunks").assertDoesNotExist()
+
+        state = state.copy(blindPassage = null)
+        compose.onNodeWithText("Blind passage", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the Device tab shows state, counts, free space, warning text and the scanner, Scans the summary`() {
         val wifi = ScannerWifiStatus(WifiState.Connected, "Home", "10.0.0.5", null)
         compose.setContent { StatusScreen(live.copy(scannerAddress = "AA:BB", showWifiSetup = true, scannerWifi = wifi), onAction = {}) }
 
@@ -67,15 +83,15 @@ class StatusScreenTest {
         compose.onNodeWithText("/media/usb/scans").assertExists()
         compose.onNodeWithText("Unknown").assertExists()
         compose.onNodeWithText("The lens is fogged up.").assertExists()
-        compose.onNodeWithText("keep").assertExists()
-        compose.onNodeWithText("AA:BB").assertDoesNotExist()
-
-        compose.onNodeWithText("Info").performClick()
+        // The scanner's box is on the Device tab too.
         compose.onNodeWithText("AA:BB").assertExists()
         compose.onNodeWithText("Livox Mid-360S").assertExists()
         compose.onNodeWithText("10.0.0.5").assertExists()
         compose.onNodeWithText("dlidar-pi").assertExists()
         compose.onNodeWithText("1.2.3").assertDoesNotExist()
+
+        compose.onNodeWithText("Scans").performClick()
+        compose.onNodeWithText("keep").assertExists()
         compose.onNodeWithText("/media/usb/scans").assertDoesNotExist()
     }
 
@@ -86,7 +102,7 @@ class StatusScreenTest {
         compose.onNodeWithContentDescription("Refresh").performClick()
         assertEquals(listOf<StatusAction>(StatusAction.Refresh), actions)
 
-        compose.onNodeWithText("Info").performClick()
+        compose.onNodeWithText("Diagnostics").performClick()
         compose.onNodeWithContentDescription("Refresh").assertDoesNotExist()
     }
 
@@ -141,9 +157,46 @@ class StatusScreenTest {
     }
 
     @Test
-    fun `the IMU mode is shown readably`() {
-        compose.setContent { StatusScreen(live.copy(summary = live.summary!!.copy(imuMode = "host_aligned")), onAction = {}) }
-        compose.onNodeWithText("Host aligned (fallback)").assertExists()
+    fun `the summary shows the decision, not the IMU details`() {
+        compose.setContent { StatusScreen(live, onAction = {}) }
+        compose.onNodeWithText("Scans").performClick()
+        compose.onNodeWithText("keep").assertExists()
+        compose.onNodeWithText("IMU", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Lost samples").assertDoesNotExist()
+    }
+
+    private fun withScans(selected: String, recording: Boolean = false) = live.copy(
+        scans = ScansUi(
+            supported = true,
+            hasScans = true,
+            selected = selected,
+            newest = "b-scan-2",
+            selectedRecording = recording,
+            items = listOf("b-scan-2", "a-scan-1").map {
+                ScanRow(it, Instant.EPOCH, 1, recording && it == selected, canRename = true, canDelete = true, selected = it == selected)
+            },
+        ),
+    )
+
+    @Test
+    fun `the summary follows the selected scan`() {
+        var state by mutableStateOf(withScans("b-scan-2"))
+        compose.setContent { StatusScreen(state, onAction = {}) }
+        compose.onNodeWithText("Scans").performClick()
+        compose.onNodeWithText("Summary: b-scan-2").assertExists()
+        compose.onNodeWithText("keep").assertExists()
+
+        // An older scan: the card stays, names it and says why it has no summary.
+        state = withScans("a-scan-1")
+        compose.onNodeWithText("Summary: a-scan-1").assertExists()
+        compose.onNodeWithText("only show the summary of its last recording", substring = true).assertExists()
+        compose.onNodeWithText("keep").assertDoesNotExist()
+
+        state = withScans("b-scan-2", recording = true)
+        compose.onNodeWithText("being recorded", substring = true).assertExists()
+
+        state = withScans("b-scan-2").copy(summary = null)
+        compose.onNodeWithText("reports no summary", substring = true).assertExists()
     }
 
     @Test
@@ -247,8 +300,8 @@ class StatusScreenTest {
     @Test
     fun `a failed Wi-Fi read shows Unknown`() {
         compose.setContent { StatusScreen(live.copy(status = null, showWifiSetup = true, wifiReadFailed = true), onAction = {}) }
-        compose.onNodeWithText("Wi-Fi").assertExists()
-        compose.onNodeWithText("Unknown").assertExists()
+        // The Wi-Fi row merges its texts; the scanner box below has Unknowns of its own.
+        compose.onNode(hasText("Wi-Fi") and hasText("Unknown")).assertExists()
     }
 
     @Test
@@ -275,15 +328,14 @@ class StatusScreenTest {
     private val idle = live.copy(status = ScannerStatus(RecordingState.Idle, 0, 0, true, "/media/usb/scans"))
 
     @Test
-    fun `shut down sits on every tab when offered and sends its action`() {
+    fun `shut down sits on the Device tab when offered and sends its action`() {
         val actions = mutableListOf<StatusAction>()
         compose.setContent { StatusScreen(idle.copy(showShutdown = true, canShutDown = true), onAction = { actions += it }) }
 
-        for (tab in listOf("Device", "Info", "Diagnostics")) {
-            compose.onNodeWithText(tab).performClick()
-            compose.onNodeWithText("Shutdown").assertIsDisplayed().assertIsEnabled()
-        }
-        compose.onNodeWithText("Shutdown").performClick()
+        compose.onNodeWithText("Diagnostics").performClick()
+        compose.onNodeWithText("Shutdown").assertDoesNotExist()
+        compose.onNodeWithText("Device").performClick()
+        compose.onNodeWithText("Shutdown").assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(listOf<StatusAction>(StatusAction.ShutDown), actions)
     }
 
@@ -294,26 +346,24 @@ class StatusScreenTest {
     }
 
     @Test
-    fun `shut down is shown switched off when it cannot be used, on every tab`() {
+    fun `shut down is shown switched off when it cannot be used`() {
         val actions = mutableListOf<StatusAction>()
         compose.setContent { StatusScreen(live.copy(showShutdown = true, canShutDown = false), onAction = { actions += it }) }
 
-        for (tab in listOf("Device", "Info", "Diagnostics")) {
-            compose.onNodeWithText(tab).performClick()
-            compose.onNodeWithText("Shutdown").assertIsDisplayed().assertIsNotEnabled()
-        }
-        compose.onNodeWithText("Shutdown").performClick()
+        compose.onNodeWithText("Shutdown").assertIsDisplayed().assertIsNotEnabled().performClick()
         assertTrue(actions.isEmpty())
     }
 
     @Test
-    fun `shutdown sits on top of disconnect, in one column with the same left edge`() {
-        compose.setContent { StatusScreen(idle.copy(showShutdown = true, canShutDown = true), onAction = {}) }
+    fun `shut down and disconnect sit side by side at the end of the Device tab`() {
+        compose.setContent { StatusScreen(live.copy(showShutdown = true, canShutDown = true), onAction = {}) }
         val disconnect = compose.onNodeWithText("Disconnect").fetchSemanticsNode().boundsInRoot
         val shutDown = compose.onNodeWithText("Shutdown").fetchSemanticsNode().boundsInRoot
+        val freeSpace = compose.onNodeWithText("Free space").fetchSemanticsNode().boundsInRoot
 
-        assertTrue(disconnect.top >= shutDown.bottom)
-        assertEquals(shutDown.left, disconnect.left, 0.5f)
+        assertTrue(disconnect.left >= shutDown.right)
+        assertEquals(shutDown.top, disconnect.top, 0.5f)
+        assertTrue(shutDown.top > freeSpace.bottom)
     }
 
     @Test
@@ -330,7 +380,7 @@ class StatusScreenTest {
         var state by mutableStateOf(offered)
         compose.setContent { StatusScreen(state, onAction = { actions += it }) }
         // The tab last: it replaces the Device tab's content.
-        val covered = listOf("Disconnect", "Start recording", "Shutdown", "Info")
+        val covered = listOf("Disconnect", "Start recording", "Shutdown", "Diagnostics")
         val places = covered.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.center }
         fun tapAll() = places.forEach { place -> compose.onRoot().performTouchInput { click(place) } }
 

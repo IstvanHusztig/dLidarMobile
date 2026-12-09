@@ -20,5 +20,14 @@ object Formatters {
         return String.format(locale, "%.1f %s", scaled, UNITS[unit])
     }
 
+    /** Seconds on the recording's clock as m:ss (h:mm:ss from an hour), rounded down. */
+    fun recordingTime(seconds: Double): String {
+        val total = seconds.coerceAtLeast(0.0).toLong()
+        val h = total / 3600
+        val m = total % 3600 / 60
+        val s = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(Locale.ROOT, h, m, s) else "%d:%02d".format(Locale.ROOT, m, s)
+    }
+
     fun count(value: Long, locale: Locale = Locale.getDefault()): String = String.format(locale, "%,d", value)
 }

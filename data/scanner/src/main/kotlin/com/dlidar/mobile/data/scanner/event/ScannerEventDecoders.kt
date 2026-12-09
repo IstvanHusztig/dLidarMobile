@@ -58,6 +58,13 @@ internal object WarningEvent : ScannerEventDecoder {
     override val name = "warning"
     override fun decode(data: JsonObject, context: EventContext): ScannerInput {
         val dto = ScannerJson.decodeFromJsonElement(WarningDto.serializer(), data)
+        // Spec: blind-passage warnings are a state of their own, not in the warning list.
+        // Without their passage object they fall back to a generic warning.
+        val passage = dto.passage
+        if (passage != null) when (dto.kind) {
+            "blind_passage" -> return ScannerInput.BlindPassageStarted(ProtocolMappers.blindPassage(passage))
+            "blind_passage_end" -> return ScannerInput.BlindPassageEnded
+        }
         return ScannerInput.WarningRaised(
             Warning(context.newWarningId(), ProtocolMappers.warningKind(dto.kind), dto.text, context.receivedAt),
         )
