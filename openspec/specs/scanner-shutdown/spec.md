@@ -7,15 +7,15 @@ short countdown that can be cancelled, so the scanner is not turned off by cutti
 ## Requirements
 
 ### Requirement: Shutdown button on the status screen
-The status screen SHALL show a **Shutdown** button in its top bar, in one column with
-**Disconnect**: Shutdown on top, Disconnect under it, both the same width. Both SHALL be filled
-buttons with the look of Start recording and Stop recording, each in its own colour.
-The button SHALL be shown on every tab while the scanner is connected and has answered `hello`
-with a compatible protocol. Otherwise the button SHALL NOT be shown.
+The Device tab SHALL end with a **Shutdown** button and a **Disconnect** button side by side,
+Shutdown on the left. Both SHALL be filled buttons with the look of Start recording and Stop
+recording, each in its own colour. The other tabs and the top bar SHALL show neither. Shutdown
+SHALL be shown while the scanner is connected and has answered `hello` with a compatible
+protocol. Otherwise it SHALL NOT be shown.
 
 #### Scenario: Connected to a compatible scanner
 - **WHEN** the scanner is connected and has answered `hello` with a compatible protocol
-- **THEN** the top bar shows Shutdown above Disconnect on the Device, Info and Diagnostics tabs
+- **THEN** the end of the Device tab shows Shutdown beside Disconnect, and the Scans, Info and Diagnostics tabs show neither
 
 #### Scenario: Hello is not answered yet
 - **WHEN** the link is up but the scanner has not answered `hello` yet

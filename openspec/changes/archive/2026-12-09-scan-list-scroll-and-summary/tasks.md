@@ -28,4 +28,4 @@ Built against dLidar branch feature/livox-diagnostics (scans-summary cf40d39), c
 
 ## 5. Check on the phone
 
-- [ ] 5.1 Install on the phone against the dev board: a swipe scrolls a list of more than six scans, selecting a scan changes the summary to that scan's decision and timed warnings and errors; verify: the user confirms on the device
+- [x] 5.1 Install on the phone against the dev board: a swipe scrolls a list of more than six scans, selecting a scan changes the summary to that scan's decision and timed warnings and errors; verify: the user confirms on the device
