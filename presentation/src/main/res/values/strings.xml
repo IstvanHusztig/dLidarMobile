@@ -146,7 +146,6 @@
 
     <!-- Status: warnings, device, summary -->
     <string name="section_scanner">Scanner</string>
-    <string name="label_scanner_address">Bluetooth address</string>
     <string name="label_ip_address">IP address</string>
     <string name="label_hostname">Hostname</string>
     <string name="label_sensor">Sensor</string>

@@ -17,8 +17,6 @@ import com.dlidar.mobile.domain.result.DomainError
 
 data class StatusUiState(
     val scannerName: String? = null,
-    /** The scanner's Bluetooth address. */
-    val scannerAddress: String? = null,
     val connection: ConnectionState = ConnectionState.Disconnected,
     val updateAppRequired: Boolean = false,
     val updateScannerRequired: Boolean = false,
@@ -104,7 +102,6 @@ data class StatusUiState(
             val shutdownShown = live && snapshot.compatibility == Compatibility.Compatible
             return StatusUiState(
                 scannerName = snapshot.target?.name,
-                scannerAddress = snapshot.target?.id,
                 connection = snapshot.connection,
                 updateAppRequired = snapshot.compatibility is Compatibility.UpdateAppRequired,
                 updateScannerRequired = snapshot.compatibility is Compatibility.UpdateScannerRequired,

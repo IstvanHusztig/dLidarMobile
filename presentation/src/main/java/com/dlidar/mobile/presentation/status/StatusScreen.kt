@@ -611,7 +611,6 @@ private fun ScannerCard(state: StatusUiState) {
         else -> wifi.ip ?: unknown
     }
     InfoCard(stringResource(R.string.section_scanner)) {
-        Field(stringResource(R.string.label_scanner_address), state.scannerAddress ?: unknown)
         Field(stringResource(R.string.label_sensor), state.info?.let { sensorLabel(it.sensor) } ?: unknown)
         Field(stringResource(R.string.label_ip_address), ip)
         Field(stringResource(R.string.label_hostname), state.info?.hostname ?: unknown)

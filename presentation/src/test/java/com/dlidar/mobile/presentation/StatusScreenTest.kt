@@ -111,14 +111,14 @@ class StatusScreenTest {
     @Test
     fun `the Device tab shows state, counts, free space, warning text and the scanner, Scans the summary`() {
         val wifi = ScannerWifiStatus(WifiState.Connected, "Home", "10.0.0.5", null)
-        compose.setContent { StatusScreen(live.copy(scannerAddress = "AA:BB", showWifiSetup = true, scannerWifi = wifi), onAction = {}) }
+        compose.setContent { StatusScreen(live.copy(showWifiSetup = true, scannerWifi = wifi), onAction = {}) }
 
         compose.onNodeWithContentDescription("Connected").assertIsDisplayed()
         compose.onNodeWithText("/media/usb/scans").assertExists()
         compose.onNodeWithText("Unknown").assertExists()
         compose.onNodeWithText("The lens is fogged up.").assertExists()
         // The scanner's box is on the Device tab too.
-        compose.onNodeWithText("AA:BB").assertExists()
+        compose.onNodeWithText("Bluetooth address").assertDoesNotExist()
         compose.onNodeWithText("Livox Mid-360S").assertExists()
         compose.onNodeWithText("10.0.0.5").assertExists()
         compose.onNodeWithText("dlidar-pi").assertExists()
