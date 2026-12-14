@@ -2,6 +2,7 @@ package com.dlidar.mobile.data.scanner
 
 import com.dlidar.mobile.data.protocol.session.DefaultProtocolSessionFactory
 import com.dlidar.mobile.domain.model.ScannerCandidate
+import com.dlidar.mobile.domain.model.SensorStatus
 import com.dlidar.mobile.domain.model.SystemHealth
 import com.dlidar.mobile.domain.usecase.WatchSystemCritical
 import com.dlidar.mobile.testing.FakeScanner
@@ -43,6 +44,39 @@ class SystemHealthTest {
         repository.refreshStatus()
         runCurrent()
         assertEquals(SystemHealth(50.0, null, null), repository.snapshot.value.system)
+    }
+
+    @Test
+    fun `the sensor event and status get bring the sensor's own status`() = runTest {
+        val repository = connected()
+        assertNull(repository.snapshot.value.sensor)
+
+        fake.sensor(connected = false, state = null, cause = "the sensor sends no status: check its power and its Ethernet cable.")
+        runCurrent()
+        assertEquals(
+            SensorStatus(false, null, false, false, null, "the sensor sends no status: check its power and its Ethernet cable."),
+            repository.snapshot.value.sensor,
+        )
+
+        fake.sensor(connected = true, state = "error", fault = true, text = "Mid-360S state error; fatal 0x0116")
+        repository.refreshStatus()
+        runCurrent()
+        assertEquals(SensorStatus(true, "error", true, false, "Mid-360S state error; fatal 0x0116", null), repository.snapshot.value.sensor)
+    }
+
+    @Test
+    fun `the fan turning critical while the temperature already is buzzes, and again after it recovered`() = runTest {
+        val repository = connected()
+        val seen = mutableListOf<SystemHealth>()
+        backgroundScope.launch { WatchSystemCritical(repository)().collect { seen += it } }
+        runCurrent()
+
+        for ((temp, rpm) in listOf(85.0 to 6000, 85.0 to 0, 84.0 to 5000, 84.0 to 0)) {
+            fake.system(temp, 98, rpm)
+            runCurrent()
+        }
+
+        assertEquals(listOf(SystemHealth(85.0, 98, 6000), SystemHealth(85.0, 98, 0), SystemHealth(84.0, 98, 0)), seen)
     }
 
     @Test

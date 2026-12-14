@@ -34,4 +34,6 @@ data class ScannerSnapshot(
     val blindPassage: BlindPassage? = null,
     /** The Pi's temperature and fan; null before the first reading (or from an older scanner). */
     val system: SystemHealth? = null,
+    /** The sensor's own status; null before the first report (or from a sensor or scanner without it). */
+    val sensor: SensorStatus? = null,
 )

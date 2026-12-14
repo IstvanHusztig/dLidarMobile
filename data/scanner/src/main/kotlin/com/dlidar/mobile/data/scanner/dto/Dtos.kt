@@ -82,6 +82,19 @@ internal data class StatusDto(
     @SerialName("blind_passage") val blindPassage: PassageDto? = null,
     /** The Pi's temperature and fan; null before the first reading or from an older scanner. */
     val system: SystemDto? = null,
+    /** The sensor's own status; null before the first report or from an older scanner. */
+    val sensor: SensorDto? = null,
+)
+
+/** The sensor event's data and status.get's sensor field. */
+@Serializable
+internal data class SensorDto(
+    val connected: Boolean,
+    val state: String? = null,
+    val fault: Boolean = false,
+    val warning: Boolean = false,
+    val text: String? = null,
+    val cause: String? = null,
 )
 
 /** The system event's data and status.get's system field. Any value may be null. */

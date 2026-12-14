@@ -10,6 +10,7 @@ import com.dlidar.mobile.domain.model.RecordingSummary
 import com.dlidar.mobile.domain.model.ScannerSnapshot
 import com.dlidar.mobile.domain.model.ScannerStatus
 import com.dlidar.mobile.domain.model.ScannerWifiStatus
+import com.dlidar.mobile.domain.model.SensorStatus
 import com.dlidar.mobile.domain.model.SystemHealth
 import com.dlidar.mobile.domain.model.Warning
 import com.dlidar.mobile.domain.result.DomainError
@@ -35,6 +36,8 @@ data class StatusUiState(
     val blindPassage: BlindPassage? = null,
     /** The Pi's temperature and fan, shown in the Scanner card. */
     val system: SystemHealth? = null,
+    /** The sensor's own status, shown in the Scanner card. */
+    val sensor: SensorStatus? = null,
     val refreshError: DomainError? = null,
     /** Start and Stop are shown: live, and the scanner takes the commands. */
     val showRecordingControls: Boolean = false,
@@ -117,6 +120,7 @@ data class StatusUiState(
                 summary = snapshot.lastSummary,
                 blindPassage = snapshot.blindPassage,
                 system = snapshot.system,
+                sensor = snapshot.sensor,
                 refreshError = refreshError,
                 showRecordingControls = controls,
                 canStart = controls && !sending && recordingState != null && RecordingControl.canStart(recordingState),

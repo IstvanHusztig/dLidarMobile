@@ -49,13 +49,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -81,7 +82,9 @@ import com.dlidar.mobile.domain.model.RecordingState
 import com.dlidar.mobile.domain.model.RecordingSummary
 import com.dlidar.mobile.domain.model.ScanEvent
 import com.dlidar.mobile.domain.model.ScannerStatus
+import com.dlidar.mobile.domain.model.SensorStatus
 import com.dlidar.mobile.domain.model.SensorType
+import com.dlidar.mobile.domain.model.SystemHealth
 import com.dlidar.mobile.domain.model.Warning
 import com.dlidar.mobile.domain.model.WarningKind
 import com.dlidar.mobile.domain.model.WifiState
@@ -612,31 +615,66 @@ private fun ScannerCard(state: StatusUiState) {
         Field(stringResource(R.string.label_sensor), state.info?.let { sensorLabel(it.sensor) } ?: unknown)
         Field(stringResource(R.string.label_ip_address), ip)
         Field(stringResource(R.string.label_hostname), state.info?.hostname ?: unknown)
-        val system = state.system
-        val temperature = system?.cpuTempC?.let { stringResource(R.string.value_temperature, it) }
-        Field(
-            stringResource(R.string.label_cpu_temperature),
-            when {
-                temperature == null -> unknown
-                system?.temperatureCritical == true ->stringResource(R.string.value_too_hot, temperature)
-                else -> temperature
-            },
-            critical = system?.temperatureCritical == true,
-        )
-        val fan = listOfNotNull(
-            system?.fanPercent?.let { stringResource(R.string.value_fan_percent, it) },
-            system?.fanRpm?.let { stringResource(R.string.value_fan_rpm, it) },
-        ).joinToString(" · ").ifEmpty { null }
-        Field(
-            stringResource(R.string.label_fan),
-            when {
-                fan == null -> unknown
-                system?.fanCritical == true ->stringResource(R.string.value_fan_stopped, fan)
-                else -> fan
-            },
-            critical = system?.fanCritical == true,
+        state.sensor?.let { SensorRows(it) }
+        SystemRows(state.system, state.isLive, unknown)
+    }
+}
+
+/** Only a sensor that reports its own status has these rows (the Unitree L2 never does). */
+@Composable
+private fun SensorRows(sensor: SensorStatus) {
+    val bad = !sensor.connected || sensor.fault
+    Field(
+        stringResource(R.string.label_sensor_status),
+        if (sensor.connected) sensor.state ?: stringResource(R.string.value_unknown) else stringResource(R.string.sensor_not_connected),
+        critical = bad,
+    )
+    // The scanner's line (or why it has none) is complete and readable; it is shown as it is.
+    (if (sensor.connected) sensor.text else sensor.cause)?.let { detail ->
+        Text(
+            detail,
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/**
+ * The Pi's temperature and fan. A critical value is red and says why; it blinks only while live,
+ * so a reading from before the link dropped does not keep alarming.
+ */
+@Composable
+private fun SystemRows(system: SystemHealth?, live: Boolean, unknown: String) {
+    val hot = system?.temperatureCritical == true
+    val fanStopped = system?.fanCritical == true
+    // One blink for both rows, so they stay in step.
+    val blink = if (live && (hot || fanStopped)) rememberBlink() else null
+    val temperature = system?.cpuTempC?.let { stringResource(R.string.value_temperature, it) }
+    Field(
+        stringResource(R.string.label_cpu_temperature),
+        when {
+            temperature == null -> unknown
+            hot -> stringResource(R.string.value_too_hot, temperature)
+            else -> temperature
+        },
+        critical = hot,
+        blink = blink.takeIf { hot },
+    )
+    val fan = listOfNotNull(
+        system?.fanPercent?.let { stringResource(R.string.value_fan_percent, it) },
+        system?.fanRpm?.let { stringResource(R.string.value_fan_rpm, it) },
+    ).joinToString(" · ").ifEmpty { null }
+    Field(
+        stringResource(R.string.label_fan),
+        when {
+            fan == null -> unknown
+            fanStopped -> stringResource(R.string.value_fan_stopped, fan)
+            else -> fan
+        },
+        critical = fanStopped,
+        blink = blink.takeIf { fanStopped },
+    )
 }
 
 @Composable
@@ -701,14 +739,22 @@ private fun SectionTitle(title: String) {
 }
 
 @Composable
-private fun Field(label: String, value: String, emphasize: Boolean = false, critical: Boolean = false) {
+private fun Field(
+    label: String,
+    value: String,
+    emphasize: Boolean = false,
+    /** Red and bold. */
+    critical: Boolean = false,
+    /** The value's alpha, read in the draw phase so a blink does not recompose the row. */
+    blink: State<Float>? = null,
+) {
     // The label keeps its width; a long value (a scan path) wraps on the right instead of
     // squeezing the label to one letter a line.
     Row(Modifier.fillMaxWidth()) {
         Text(label, modifier = Modifier.padding(end = 16.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         Text(
             value,
-            modifier = Modifier.weight(1f).then(if (critical) Modifier.alpha(blinkAlpha()) else Modifier),
+            modifier = Modifier.weight(1f).then(if (blink != null) Modifier.graphicsLayer { alpha = blink.value } else Modifier),
             style = MaterialTheme.typography.bodyMedium,
             color = if (critical) MaterialTheme.colorScheme.error else Color.Unspecified,
             fontWeight = if (emphasize || critical) FontWeight.SemiBold else null,
@@ -719,15 +765,13 @@ private fun Field(label: String, value: String, emphasize: Boolean = false, crit
 
 /** A critical value blinks; its text also says why, so the red is not the only sign. */
 @Composable
-private fun blinkAlpha(): Float {
-    val alpha by rememberInfiniteTransition(label = "blink").animateFloat(
+private fun rememberBlink(): State<Float> =
+    rememberInfiniteTransition(label = "blink").animateFloat(
         initialValue = 1f,
         targetValue = 0.2f,
         animationSpec = infiniteRepeatable(tween(BLINK_MS), RepeatMode.Reverse),
         label = "blinkAlpha",
     )
-    return alpha
-}
 
 /** App choice: about one blink a second. */
 private const val BLINK_MS = 500

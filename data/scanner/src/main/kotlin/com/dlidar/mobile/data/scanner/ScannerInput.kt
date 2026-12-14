@@ -7,6 +7,7 @@ import com.dlidar.mobile.domain.model.DeviceInfo
 import com.dlidar.mobile.domain.model.RecordingSummary
 import com.dlidar.mobile.domain.model.ScannerCandidate
 import com.dlidar.mobile.domain.model.ScannerStatus
+import com.dlidar.mobile.domain.model.SensorStatus
 import com.dlidar.mobile.domain.model.SystemHealth
 import com.dlidar.mobile.domain.model.Warning
 
@@ -39,8 +40,11 @@ internal sealed interface ScannerInput {
         val blindPassage: BlindPassage? = null,
         /** The Pi's temperature and fan; null before the first reading (or from an older scanner). */
         val system: SystemHealth? = null,
+        /** The sensor's own status; null before the first report (or from an older scanner). */
+        val sensor: SensorStatus? = null,
     ) : ScannerInput
     data class SystemReported(val system: SystemHealth) : ScannerInput
+    data class SensorReported(val sensor: SensorStatus) : ScannerInput
     data class InfoLoaded(val info: DeviceInfo) : ScannerInput
     data class StateChanged(val status: ScannerStatus) : ScannerInput
     data class ProgressReported(val chunks: Long, val points: Long) : ScannerInput

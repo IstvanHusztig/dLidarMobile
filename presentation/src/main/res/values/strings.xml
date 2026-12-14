@@ -150,6 +150,8 @@
     <string name="label_ip_address">IP address</string>
     <string name="label_hostname">Hostname</string>
     <string name="label_sensor">Sensor</string>
+    <string name="label_sensor_status">Sensor status</string>
+    <string name="sensor_not_connected">Not connected</string>
     <string name="label_cpu_temperature">CPU temperature</string>
     <string name="label_fan">Fan</string>
     <string name="value_temperature">%1$.1f °C</string>

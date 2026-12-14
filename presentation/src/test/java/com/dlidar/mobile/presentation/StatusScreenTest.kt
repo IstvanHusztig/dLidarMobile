@@ -25,6 +25,7 @@ import com.dlidar.mobile.domain.model.ScannerSnapshot
 import com.dlidar.mobile.domain.model.ScannerStatus
 import com.dlidar.mobile.domain.model.ScannerWifiStatus
 import com.dlidar.mobile.domain.model.WifiState
+import com.dlidar.mobile.domain.model.SensorStatus
 import com.dlidar.mobile.domain.model.SensorType
 import com.dlidar.mobile.domain.model.SystemHealth
 import com.dlidar.mobile.domain.model.Warning
@@ -74,6 +75,25 @@ class StatusScreenTest {
         state = state.copy(system = SystemHealth(81.0, 98, 0))
         compose.onNodeWithText("81.0 °C, too hot").assertExists()
         compose.onNodeWithText("98 % · 0 rpm, not turning").assertExists()
+
+        // Not live: the last reading stays, still saying why, without blinking.
+        state = state.copy(isLive = false)
+        compose.onNodeWithText("81.0 °C, too hot").assertExists()
+    }
+
+    @Test
+    fun `the sensor's own status shows only when the sensor reports one`() {
+        var state by mutableStateOf(live)
+        compose.setContent { StatusScreen(state, onAction = {}) }
+        compose.onNodeWithText("Sensor status").assertDoesNotExist()
+
+        state = state.copy(sensor = SensorStatus(false, null, false, false, null, "is the sensor's Ethernet cable plugged in?"))
+        compose.onNodeWithText("Not connected").assertExists()
+        compose.onNodeWithText("is the sensor's Ethernet cable plugged in?").assertExists()
+
+        state = state.copy(sensor = SensorStatus(true, "sampling", false, false, "Mid-360S state sampling, core 41.20 C", null))
+        compose.onNodeWithText("sampling").assertExists()
+        compose.onNodeWithText("Mid-360S state sampling, core 41.20 C").assertExists()
     }
 
     @Test

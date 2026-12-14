@@ -160,6 +160,8 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
     private var openPassage: JsonObject? = null
     /** The last Pi temperature and fan reading, as status.get reports it. */
     private var lastSystem: JsonObject? = null
+    /** The sensor's last status, as status.get reports it. */
+    private var lastSensor: JsonObject? = null
 
     val commandNames: List<String> get() = requests.map { it["cmd"]!!.jsonPrimitive.content }
 
@@ -267,6 +269,20 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         }
         lastSystem = system
         emitEvent("system", system)
+    }
+
+    /** A new sensor status, as the sensor event sends it. */
+    fun sensor(connected: Boolean, state: String?, fault: Boolean = false, warning: Boolean = false, text: String? = null, cause: String? = null) {
+        val sensor = buildJsonObject {
+            put("connected", connected)
+            put("state", state)
+            put("fault", fault)
+            put("warning", warning)
+            put("text", text)
+            put("cause", cause)
+        }
+        lastSensor = sensor
+        emitEvent("sensor", sensor)
     }
 
     fun summary(imuMode: String = "fused", decision: String = "keep", imuIn: Long = 1000, imuOut: Long = 998, lostSamples: Long = 2) {
@@ -684,6 +700,7 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
             "summary" to (lastSummary ?: JsonNull),
             "blind_passage" to (openPassage ?: JsonNull),
             "system" to (lastSystem ?: JsonNull),
+            "sensor" to (lastSensor ?: JsonNull),
         ),
     )
 
@@ -836,7 +853,7 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
             put("server", "dLidar")
             put("commands", buildJsonArray { commands.forEach { add(JsonPrimitive(it)) } })
             put("events", buildJsonArray {
-                listOf("state", "warning", "progress", "summary", "system").forEach { add(JsonPrimitive(it)) }
+                listOf("state", "warning", "progress", "summary", "sensor", "system").forEach { add(JsonPrimitive(it)) }
             })
             put("limits", buildJsonObject {
                 put("max_request_bytes", 4096)

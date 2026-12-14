@@ -6,6 +6,7 @@ import com.dlidar.mobile.data.scanner.dto.InfoDto
 import com.dlidar.mobile.data.scanner.dto.PassageDto
 import com.dlidar.mobile.data.scanner.dto.RecordingCommandDto
 import com.dlidar.mobile.data.scanner.dto.ScanSummaryDto
+import com.dlidar.mobile.data.scanner.dto.SensorDto
 import com.dlidar.mobile.data.scanner.dto.StateEventDto
 import com.dlidar.mobile.data.scanner.dto.StatusDto
 import com.dlidar.mobile.data.scanner.dto.SummaryDto
@@ -19,6 +20,7 @@ import com.dlidar.mobile.domain.model.RecordingSummary
 import com.dlidar.mobile.domain.model.ScanEvent
 import com.dlidar.mobile.domain.model.ScanReport
 import com.dlidar.mobile.domain.model.ScannerStatus
+import com.dlidar.mobile.domain.model.SensorStatus
 import com.dlidar.mobile.domain.model.SensorType
 import com.dlidar.mobile.domain.model.SystemHealth
 import com.dlidar.mobile.domain.model.WarningKind
@@ -62,6 +64,15 @@ internal object ProtocolMappers {
     fun status(dto: StateEventDto) = ScannerStatus(recordingState(dto.state), dto.chunks, dto.points, dto.lastOk, dto.location)
 
     fun system(dto: SystemDto) = SystemHealth(dto.cpuTempC, dto.fanPercent, dto.fanRpm)
+
+    fun sensorStatus(dto: SensorDto) = SensorStatus(
+        connected = dto.connected,
+        state = dto.state?.takeIf { it.isNotBlank() },
+        fault = dto.fault,
+        warning = dto.warning,
+        text = dto.text?.takeIf { it.isNotBlank() },
+        cause = dto.cause?.takeIf { it.isNotBlank() },
+    )
 
     fun blindPassage(dto: PassageDto) =BlindPassage(since = dto.since ?: dto.t, decidedAt = dto.decidedT)
 
