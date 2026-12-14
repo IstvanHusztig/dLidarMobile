@@ -72,11 +72,8 @@ internal object ProtocolMappers {
         warning = dto.warning,
         text = dto.text?.takeIf { it.isNotBlank() },
         cause = dto.cause?.takeIf { it.isNotBlank() },
-        coreTempC = dto.text?.let { CORE_TEMP.find(it) }?.groupValues?.get(1)?.toDoubleOrNull(),
+        coreTempC = dto.coreTempC,
     )
-
-    /** The core temperature inside the sensor's status line: "Mid-360S state idle, core 38.10 C; …". */
-    private val CORE_TEMP = Regex("""\bcore (-?\d+(?:\.\d+)?) C\b""")
 
     fun blindPassage(dto: PassageDto) =BlindPassage(since = dto.since ?: dto.t, decidedAt = dto.decidedT)
 

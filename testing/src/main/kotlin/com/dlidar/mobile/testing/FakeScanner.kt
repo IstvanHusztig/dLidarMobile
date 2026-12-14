@@ -273,7 +273,7 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
     }
 
     /** A new sensor status, as the sensor event sends it. */
-    fun sensor(connected: Boolean, state: String?, fault: Boolean = false, warning: Boolean = false, text: String? = null, cause: String? = null) {
+    fun sensor(connected: Boolean, state: String?, fault: Boolean = false, warning: Boolean = false, text: String? = null, cause: String? = null, coreTempC: Double? = null) {
         val sensor = buildJsonObject {
             put("connected", connected)
             put("state", state)
@@ -281,6 +281,7 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
             put("warning", warning)
             put("text", text)
             put("cause", cause)
+            put("core_temp_c", coreTempC)
         }
         lastSensor = sensor
         emitEvent("sensor", sensor)

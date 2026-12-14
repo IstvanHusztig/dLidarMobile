@@ -58,7 +58,7 @@ class SystemHealthTest {
             repository.snapshot.value.sensor,
         )
 
-        fake.sensor(connected = true, state = "error", fault = true, text = "Mid-360S state error, core 55.86 C; fatal 0x0116")
+        fake.sensor(connected = true, state = "error", fault = true, text = "Mid-360S state error, core 55.86 C; fatal 0x0116", coreTempC = 55.86)
         repository.refreshStatus()
         runCurrent()
         assertEquals(SensorStatus(true, "error", true, false, "Mid-360S state error, core 55.86 C; fatal 0x0116", null, coreTempC = 55.86), repository.snapshot.value.sensor)

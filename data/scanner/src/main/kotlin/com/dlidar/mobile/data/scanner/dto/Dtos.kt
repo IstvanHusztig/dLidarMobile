@@ -95,6 +95,8 @@ internal data class SensorDto(
     val warning: Boolean = false,
     val text: String? = null,
     val cause: String? = null,
+    /** The sensor's core temperature in °C; null when it reports none or is not connected. */
+    @SerialName("core_temp_c") val coreTempC: Double? = null,
 )
 
 /** The system event's data and status.get's system field. Any value may be null. */
