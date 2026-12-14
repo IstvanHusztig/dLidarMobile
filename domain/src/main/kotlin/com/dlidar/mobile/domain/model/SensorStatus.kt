@@ -18,4 +18,6 @@ data class SensorStatus(
     val text: String?,
     /** When not connected, why, to show as it is. */
     val cause: String?,
+    /** The sensor's core temperature in °C, when it reports one. */
+    val coreTempC: Double? = null,
 )

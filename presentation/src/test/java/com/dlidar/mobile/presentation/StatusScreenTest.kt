@@ -82,18 +82,18 @@ class StatusScreenTest {
     }
 
     @Test
-    fun `the sensor's own status shows only when the sensor reports one`() {
+    fun `the sensor's core temperature shows only when the sensor reports a status, its text does not`() {
         var state by mutableStateOf(live)
         compose.setContent { StatusScreen(state, onAction = {}) }
-        compose.onNodeWithText("Sensor status").assertDoesNotExist()
+        compose.onNodeWithText("Sensor temperature").assertDoesNotExist()
 
         state = state.copy(sensor = SensorStatus(false, null, false, false, null, "is the sensor's Ethernet cable plugged in?"))
         compose.onNodeWithText("Not connected").assertExists()
-        compose.onNodeWithText("is the sensor's Ethernet cable plugged in?").assertExists()
+        compose.onNodeWithText("is the sensor's Ethernet cable plugged in?").assertDoesNotExist()
 
-        state = state.copy(sensor = SensorStatus(true, "sampling", false, false, "Mid-360S state sampling, core 41.20 C", null))
-        compose.onNodeWithText("sampling").assertExists()
-        compose.onNodeWithText("Mid-360S state sampling, core 41.20 C").assertExists()
+        state = state.copy(sensor = SensorStatus(true, "sampling", false, false, "Mid-360S state sampling, core 41.20 C", null, coreTempC = 41.2))
+        compose.onNodeWithText("41.2 °C").assertExists()
+        compose.onNodeWithText("Mid-360S state sampling, core 41.20 C").assertDoesNotExist()
     }
 
     @Test

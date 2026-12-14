@@ -615,30 +615,23 @@ private fun ScannerCard(state: StatusUiState) {
         Field(stringResource(R.string.label_sensor), state.info?.let { sensorLabel(it.sensor) } ?: unknown)
         Field(stringResource(R.string.label_ip_address), ip)
         Field(stringResource(R.string.label_hostname), state.info?.hostname ?: unknown)
-        state.sensor?.let { SensorRows(it, state.isLive) }
+        state.sensor?.let { SensorTemperature(it, unknown) }
         SystemRows(state.system, state.isLive, unknown)
     }
 }
 
-/** Only a sensor that reports its own status has these rows (the Unitree L2 never does). */
+/** Only a sensor that reports its own status has this row (the Unitree L2 never does). */
 @Composable
-private fun SensorRows(sensor: SensorStatus, live: Boolean) {
-    // Red only while live: a status from before the link dropped is no alarm.
-    val bad = live && (!sensor.connected || sensor.fault)
+private fun SensorTemperature(sensor: SensorStatus, unknown: String) {
+    val core = sensor.coreTempC
     Field(
-        stringResource(R.string.label_sensor_status),
-        if (sensor.connected) sensor.state ?: stringResource(R.string.value_unknown) else stringResource(R.string.sensor_not_connected),
-        critical = bad,
+        stringResource(R.string.label_sensor_temperature),
+        when {
+            !sensor.connected -> stringResource(R.string.sensor_not_connected)
+            core != null -> stringResource(R.string.value_temperature, core)
+            else -> unknown
+        },
     )
-    // The scanner's line (or why it has none) is complete and readable; it is shown as it is.
-    (if (sensor.connected) sensor.text else sensor.cause)?.let { detail ->
-        Text(
-            detail,
-            modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.bodySmall,
-            color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 }
 
 /**
