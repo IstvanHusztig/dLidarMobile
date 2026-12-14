@@ -11,7 +11,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Vibrates once for each alert, on any screen, for as long as the scope lives: a new blind
- * passage or a new sensor fault. The status screen says what it is.
+ * passage, a new sensor fault, or the Pi's temperature or fan turning critical. The status screen
+ * says what it is.
  */
 internal class AlertVibration(context: Context) {
     private val vibrator: Vibrator? =

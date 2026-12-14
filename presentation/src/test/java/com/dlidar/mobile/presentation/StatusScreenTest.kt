@@ -26,6 +26,7 @@ import com.dlidar.mobile.domain.model.ScannerStatus
 import com.dlidar.mobile.domain.model.ScannerWifiStatus
 import com.dlidar.mobile.domain.model.WifiState
 import com.dlidar.mobile.domain.model.SensorType
+import com.dlidar.mobile.domain.model.SystemHealth
 import com.dlidar.mobile.domain.model.Warning
 import com.dlidar.mobile.domain.model.WarningKind
 import com.dlidar.mobile.domain.result.DomainError
@@ -60,7 +61,20 @@ class StatusScreenTest {
         info = DeviceInfo("1.2.3", SensorType.LivoxMid360s, "MID-360S", 3, 1, hostname = "dlidar-pi"),
         warnings = listOf(Warning(7, WarningKind.Unknown("lens_fogged"), "The lens is fogged up.", Instant.EPOCH)),
         summary = RecordingSummary("fused", "keep", 100, 99, 1, Instant.EPOCH),
+        system = SystemHealth(47.9, 29, 3180),
     )
+
+    @Test
+    fun `the Scanner box shows the temperature and fan, and says when they are critical`() {
+        var state by mutableStateOf(live)
+        compose.setContent { StatusScreen(state, onAction = {}) }
+        compose.onNodeWithText("47.9 °C").assertExists()
+        compose.onNodeWithText("29 % · 3180 rpm").assertExists()
+
+        state = state.copy(system = SystemHealth(81.0, 98, 0))
+        compose.onNodeWithText("81.0 °C, too hot").assertExists()
+        compose.onNodeWithText("98 % · 0 rpm, not turning").assertExists()
+    }
 
     @Test
     fun `an open blind passage shows a banner in the Recording card, and chunks are not shown`() {

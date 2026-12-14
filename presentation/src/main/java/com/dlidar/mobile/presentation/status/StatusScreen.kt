@@ -1,6 +1,11 @@
 package com.dlidar.mobile.presentation.status
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -50,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -606,6 +612,30 @@ private fun ScannerCard(state: StatusUiState) {
         Field(stringResource(R.string.label_sensor), state.info?.let { sensorLabel(it.sensor) } ?: unknown)
         Field(stringResource(R.string.label_ip_address), ip)
         Field(stringResource(R.string.label_hostname), state.info?.hostname ?: unknown)
+        val system = state.system
+        val temperature = system?.cpuTempC?.let { stringResource(R.string.value_temperature, it) }
+        Field(
+            stringResource(R.string.label_cpu_temperature),
+            when {
+                temperature == null -> unknown
+                system?.temperatureCritical == true ->stringResource(R.string.value_too_hot, temperature)
+                else -> temperature
+            },
+            critical = system?.temperatureCritical == true,
+        )
+        val fan = listOfNotNull(
+            system?.fanPercent?.let { stringResource(R.string.value_fan_percent, it) },
+            system?.fanRpm?.let { stringResource(R.string.value_fan_rpm, it) },
+        ).joinToString(" · ").ifEmpty { null }
+        Field(
+            stringResource(R.string.label_fan),
+            when {
+                fan == null -> unknown
+                system?.fanCritical == true ->stringResource(R.string.value_fan_stopped, fan)
+                else -> fan
+            },
+            critical = system?.fanCritical == true,
+        )
     }
 }
 
@@ -671,20 +701,36 @@ private fun SectionTitle(title: String) {
 }
 
 @Composable
-private fun Field(label: String, value: String, emphasize: Boolean = false) {
+private fun Field(label: String, value: String, emphasize: Boolean = false, critical: Boolean = false) {
     // The label keeps its width; a long value (a scan path) wraps on the right instead of
     // squeezing the label to one letter a line.
     Row(Modifier.fillMaxWidth()) {
         Text(label, modifier = Modifier.padding(end = 16.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         Text(
             value,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).then(if (critical) Modifier.alpha(blinkAlpha()) else Modifier),
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (emphasize) FontWeight.SemiBold else null,
+            color = if (critical) MaterialTheme.colorScheme.error else Color.Unspecified,
+            fontWeight = if (emphasize || critical) FontWeight.SemiBold else null,
             textAlign = TextAlign.End,
         )
     }
 }
+
+/** A critical value blinks; its text also says why, so the red is not the only sign. */
+@Composable
+private fun blinkAlpha(): Float {
+    val alpha by rememberInfiniteTransition(label = "blink").animateFloat(
+        initialValue = 1f,
+        targetValue = 0.2f,
+        animationSpec = infiniteRepeatable(tween(BLINK_MS), RepeatMode.Reverse),
+        label = "blinkAlpha",
+    )
+    return alpha
+}
+
+/** App choice: about one blink a second. */
+private const val BLINK_MS = 500
 
 @Composable
 private fun Notice(text: String, color: Color) {

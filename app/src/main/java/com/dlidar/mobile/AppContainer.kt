@@ -29,6 +29,7 @@ import com.dlidar.mobile.domain.usecase.StartRecording
 import com.dlidar.mobile.domain.usecase.StopRecording
 import com.dlidar.mobile.domain.usecase.WatchNewBlindPassages
 import com.dlidar.mobile.domain.usecase.WatchNewSensorFaults
+import com.dlidar.mobile.domain.usecase.WatchSystemCritical
 import com.dlidar.mobile.infra.ble.AndroidBleTransport
 import com.dlidar.mobile.infra.ble.BleScannerFinder
 import com.dlidar.mobile.infra.wifi.AndroidWifiNetworkScanner
@@ -80,7 +81,7 @@ class AppContainer(context: Context) {
     val themeSetting = ThemeSetting(context)
 
     init {
-        AlertVibration(context).start(appScope, merge(WatchNewBlindPassages(repository)(), WatchNewSensorFaults(repository)()))
+        AlertVibration(context).start(appScope, merge(WatchNewBlindPassages(repository)(), WatchNewSensorFaults(repository)(), WatchSystemCritical(repository)()))
         DebugTools.start(this)
     }
 }

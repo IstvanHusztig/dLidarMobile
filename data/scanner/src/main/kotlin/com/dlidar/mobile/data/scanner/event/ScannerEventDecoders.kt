@@ -7,6 +7,7 @@ import com.dlidar.mobile.data.scanner.dto.ProgressDto
 import com.dlidar.mobile.data.scanner.dto.ScannerJson
 import com.dlidar.mobile.data.scanner.dto.StateEventDto
 import com.dlidar.mobile.data.scanner.dto.SummaryDto
+import com.dlidar.mobile.data.scanner.dto.SystemDto
 import com.dlidar.mobile.data.scanner.dto.WarningDto
 import com.dlidar.mobile.domain.model.Warning
 import kotlinx.serialization.json.JsonObject
@@ -43,7 +44,7 @@ internal class ScannerEventDecoders(decoders: List<ScannerEventDecoder>) {
     }
 
     companion object {
-        fun v1() = ScannerEventDecoders(listOf(StateEvent, WarningEvent, ProgressEvent, SummaryEvent))
+        fun v1() = ScannerEventDecoders(listOf(StateEvent, WarningEvent, ProgressEvent, SummaryEvent, SystemEvent))
     }
 }
 
@@ -79,7 +80,14 @@ internal object ProgressEvent : ScannerEventDecoder {
     }
 }
 
-internal object SummaryEvent : ScannerEventDecoder {
+internal object SystemEvent : ScannerEventDecoder {
+    override val name = "system"
+    override fun decode(data: JsonObject, context: EventContext) = ScannerInput.SystemReported(
+        ProtocolMappers.system(ScannerJson.decodeFromJsonElement(SystemDto.serializer(), data)),
+    )
+}
+
+internal object SummaryEvent: ScannerEventDecoder {
     override val name = "summary"
     override fun decode(data: JsonObject, context: EventContext) = ScannerInput.SummaryReceived(
         ProtocolMappers.summary(ScannerJson.decodeFromJsonElement(SummaryDto.serializer(), data), context.receivedAt),

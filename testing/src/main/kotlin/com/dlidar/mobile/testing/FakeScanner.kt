@@ -158,6 +158,8 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
     private var lastSummary: JsonObject? = null
     /** The open blind passage, as status.get reports it. */
     private var openPassage: JsonObject? = null
+    /** The last Pi temperature and fan reading, as status.get reports it. */
+    private var lastSystem: JsonObject? = null
 
     val commandNames: List<String> get() = requests.map { it["cmd"]!!.jsonPrimitive.content }
 
@@ -254,6 +256,17 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
         put("value", 3.2)
         put("l_min", 3.2)
         put("ratio", 0.004)
+    }
+
+    /** A new Pi temperature and fan reading, as the system event sends it. */
+    fun system(cpuTempC: Double?, fanPercent: Int?, fanRpm: Int?) {
+        val system = buildJsonObject {
+            put("cpu_temp_c", cpuTempC)
+            put("fan_percent", fanPercent)
+            put("fan_rpm", fanRpm)
+        }
+        lastSystem = system
+        emitEvent("system", system)
     }
 
     fun summary(imuMode: String = "fused", decision: String = "keep", imuIn: Long = 1000, imuOut: Long = 998, lostSamples: Long = 2) {
@@ -670,6 +683,7 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
             "warnings" to JsonArray(recentWarnings.toList()),
             "summary" to (lastSummary ?: JsonNull),
             "blind_passage" to (openPassage ?: JsonNull),
+            "system" to (lastSystem ?: JsonNull),
         ),
     )
 
@@ -822,7 +836,7 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
             put("server", "dLidar")
             put("commands", buildJsonArray { commands.forEach { add(JsonPrimitive(it)) } })
             put("events", buildJsonArray {
-                listOf("state", "warning", "progress", "summary").forEach { add(JsonPrimitive(it)) }
+                listOf("state", "warning", "progress", "summary", "system").forEach { add(JsonPrimitive(it)) }
             })
             put("limits", buildJsonObject {
                 put("max_request_bytes", 4096)

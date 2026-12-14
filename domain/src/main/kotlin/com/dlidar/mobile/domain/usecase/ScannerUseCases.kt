@@ -10,6 +10,7 @@ import com.dlidar.mobile.domain.model.RecordingCommandResult
 import com.dlidar.mobile.domain.model.ScannerCandidate
 import com.dlidar.mobile.domain.model.ScannerSnapshot
 import com.dlidar.mobile.domain.model.ScannerWifiStatus
+import com.dlidar.mobile.domain.model.SystemHealth
 import com.dlidar.mobile.domain.model.Warning
 import com.dlidar.mobile.domain.model.WarningKind
 import com.dlidar.mobile.domain.model.WifiCredentials
@@ -78,6 +79,26 @@ class WatchNewSensorFaults(private val repository: ScannerRepository) {
     }
 
     private fun faults(warnings: List<Warning>) = warnings.filter { it.kind == WarningKind.SensorFault }.map { it.text }.toSet()
+}
+
+/**
+ * Each time the Pi's temperature or its fan becomes critical ([SystemHealth]), once: it sends
+ * again only after that value was back to normal. One already critical when collection starts is
+ * not new; a reconnect keeps the last reading, so it does not repeat one either.
+ */
+class WatchSystemCritical(private val repository: ScannerRepository) {
+    operator fun invoke(): Flow<SystemHealth> = flow {
+        var hot = repository.snapshot.value.system?.temperatureCritical == true
+        var fan = repository.snapshot.value.system?.fanCritical == true
+        repository.snapshot.collect { snapshot ->
+            val system = snapshot.system
+            val nowHot = system?.temperatureCritical == true
+            val nowFan = system?.fanCritical == true
+            if (system != null && ((nowHot && !hot) || (nowFan && !fan))) emit(system)
+            hot = nowHot
+            fan = nowFan
+        }
+    }
 }
 
 class RefreshStatus(private val repository: ScannerRepository) {

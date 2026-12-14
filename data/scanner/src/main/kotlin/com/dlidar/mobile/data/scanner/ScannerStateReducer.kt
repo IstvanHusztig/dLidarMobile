@@ -35,7 +35,10 @@ internal object ScannerStateReducer {
             lastSummary = input.summary?.let { keepTimeIfSame(snapshot.lastSummary, it) } ?: snapshot.lastSummary,
             // Spec: status.get carries the open stretch, so it also corrects a missed start or end.
             blindPassage = input.blindPassage,
+            // An older scanner has no system field; the last reading stays.
+            system = input.system ?: snapshot.system,
         )
+        is ScannerInput.SystemReported -> snapshot.copy(system = input.system)
         is ScannerInput.BlindPassageStarted -> snapshot.copy(blindPassage = input.passage)
         // Spec: one stretch is open at a time, so an end closes it.
         ScannerInput.BlindPassageEnded -> snapshot.copy(blindPassage = null)

@@ -32,4 +32,6 @@ data class ScannerSnapshot(
     val lastSummary: RecordingSummary? = null,
     /** The open blind passage; null when there is none (or the scanner does not report them). */
     val blindPassage: BlindPassage? = null,
+    /** The Pi's temperature and fan; null before the first reading (or from an older scanner). */
+    val system: SystemHealth? = null,
 )

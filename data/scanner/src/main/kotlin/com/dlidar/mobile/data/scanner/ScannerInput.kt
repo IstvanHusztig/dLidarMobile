@@ -7,6 +7,7 @@ import com.dlidar.mobile.domain.model.DeviceInfo
 import com.dlidar.mobile.domain.model.RecordingSummary
 import com.dlidar.mobile.domain.model.ScannerCandidate
 import com.dlidar.mobile.domain.model.ScannerStatus
+import com.dlidar.mobile.domain.model.SystemHealth
 import com.dlidar.mobile.domain.model.Warning
 
 /** Everything that changes the snapshot. Inputs carry their own time, so the reducer stays pure. */
@@ -36,7 +37,10 @@ internal sealed interface ScannerInput {
         val summary: RecordingSummary? = null,
         /** The open blind passage, or null when none is open (or the scanner does not report them). */
         val blindPassage: BlindPassage? = null,
+        /** The Pi's temperature and fan; null before the first reading (or from an older scanner). */
+        val system: SystemHealth? = null,
     ) : ScannerInput
+    data class SystemReported(val system: SystemHealth) : ScannerInput
     data class InfoLoaded(val info: DeviceInfo) : ScannerInput
     data class StateChanged(val status: ScannerStatus) : ScannerInput
     data class ProgressReported(val chunks: Long, val points: Long) : ScannerInput

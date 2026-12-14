@@ -9,6 +9,7 @@ import com.dlidar.mobile.data.scanner.dto.ScanSummaryDto
 import com.dlidar.mobile.data.scanner.dto.StateEventDto
 import com.dlidar.mobile.data.scanner.dto.StatusDto
 import com.dlidar.mobile.data.scanner.dto.SummaryDto
+import com.dlidar.mobile.data.scanner.dto.SystemDto
 import com.dlidar.mobile.domain.model.BlindPassage
 import com.dlidar.mobile.domain.model.DeviceInfo
 import com.dlidar.mobile.domain.model.PassageSpan
@@ -19,6 +20,7 @@ import com.dlidar.mobile.domain.model.ScanEvent
 import com.dlidar.mobile.domain.model.ScanReport
 import com.dlidar.mobile.domain.model.ScannerStatus
 import com.dlidar.mobile.domain.model.SensorType
+import com.dlidar.mobile.domain.model.SystemHealth
 import com.dlidar.mobile.domain.model.WarningKind
 import com.dlidar.mobile.domain.result.DomainError
 import java.time.Instant
@@ -59,7 +61,9 @@ internal object ProtocolMappers {
 
     fun status(dto: StateEventDto) = ScannerStatus(recordingState(dto.state), dto.chunks, dto.points, dto.lastOk, dto.location)
 
-    fun blindPassage(dto: PassageDto) = BlindPassage(since = dto.since ?: dto.t, decidedAt = dto.decidedT)
+    fun system(dto: SystemDto) = SystemHealth(dto.cpuTempC, dto.fanPercent, dto.fanRpm)
+
+    fun blindPassage(dto: PassageDto) =BlindPassage(since = dto.since ?: dto.t, decidedAt = dto.decidedT)
 
     fun info(dto: InfoDto) = DeviceInfo(dto.version, sensor(dto.sensor), dto.sensorModel, dto.recordingFormat, dto.protocol, dto.hostname?.takeIf { it.isNotBlank() })
 

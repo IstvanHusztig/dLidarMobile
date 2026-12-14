@@ -80,6 +80,16 @@ internal data class StatusDto(
     val summary: SummaryDto? = null,
     /** The open blind passage; null when none is open or the scanner is older. */
     @SerialName("blind_passage") val blindPassage: PassageDto? = null,
+    /** The Pi's temperature and fan; null before the first reading or from an older scanner. */
+    val system: SystemDto? = null,
+)
+
+/** The system event's data and status.get's system field. Any value may be null. */
+@Serializable
+internal data class SystemDto(
+    @SerialName("cpu_temp_c") val cpuTempC: Double? = null,
+    @SerialName("fan_percent") val fanPercent: Int? = null,
+    @SerialName("fan_rpm") val fanRpm: Int? = null,
 )
 
 /** The "passage" object of the blind-passage warnings and of status.get. Seconds on the recording's clock. */

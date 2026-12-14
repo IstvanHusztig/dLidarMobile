@@ -150,6 +150,13 @@
     <string name="label_ip_address">IP address</string>
     <string name="label_hostname">Hostname</string>
     <string name="label_sensor">Sensor</string>
+    <string name="label_cpu_temperature">CPU temperature</string>
+    <string name="label_fan">Fan</string>
+    <string name="value_temperature">%1$.1f °C</string>
+    <string name="value_fan_percent">%1$d %%</string>
+    <string name="value_fan_rpm">%1$d rpm</string>
+    <string name="value_too_hot">%1$s, too hot</string>
+    <string name="value_fan_stopped">%1$s, not turning</string>
     <string name="sensor_unitree_l2">Unitree L2</string>
     <string name="sensor_livox_mid360s">Livox Mid-360S</string>
     <string name="section_summary">Last recording summary</string>
