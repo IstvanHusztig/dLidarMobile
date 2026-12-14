@@ -72,7 +72,7 @@ class StatusScreenTest {
         compose.onNodeWithText("47.9 °C").assertExists()
         compose.onNodeWithText("29 % · 3180 rpm").assertExists()
 
-        state = state.copy(system = SystemHealth(81.0, 98, 0))
+        state = state.copy(system = SystemHealth(81.0, 98, 0, fanStopped = true))
         compose.onNodeWithText("81.0 °C, too hot").assertExists()
         compose.onNodeWithText("98 % · 0 rpm, not turning").assertExists()
 

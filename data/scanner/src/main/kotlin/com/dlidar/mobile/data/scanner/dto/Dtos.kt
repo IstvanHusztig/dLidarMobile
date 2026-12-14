@@ -103,6 +103,8 @@ internal data class SystemDto(
     @SerialName("cpu_temp_c") val cpuTempC: Double? = null,
     @SerialName("fan_percent") val fanPercent: Int? = null,
     @SerialName("fan_rpm") val fanRpm: Int? = null,
+    /** Driven but 0 rpm in two readings in a row; null when unknown (or from an early dev build). */
+    @SerialName("fan_stopped") val fanStopped: Boolean? = null,
 )
 
 /** The "passage" object of the blind-passage warnings and of status.get. Seconds on the recording's clock. */

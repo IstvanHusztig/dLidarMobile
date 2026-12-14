@@ -71,12 +71,16 @@ class SystemHealthTest {
         backgroundScope.launch { WatchSystemCritical(repository)().collect { seen += it } }
         runCurrent()
 
-        for ((temp, rpm) in listOf(85.0 to 6000, 85.0 to 0, 84.0 to 5000, 84.0 to 0)) {
-            fake.system(temp, 98, rpm)
+        // Spin-up reads 0 rpm once without fan_stopped: no alarm.
+        for ((rpm, stopped) in listOf(0 to false, 6000 to false, 0 to true, 5000 to false, 0 to true)) {
+            fake.system(85.0, 98, rpm, stopped)
             runCurrent()
         }
 
-        assertEquals(listOf(SystemHealth(85.0, 98, 6000), SystemHealth(85.0, 98, 0), SystemHealth(84.0, 98, 0)), seen)
+        assertEquals(
+            listOf(SystemHealth(85.0, 98, 0, false), SystemHealth(85.0, 98, 0, true), SystemHealth(85.0, 98, 0, true)),
+            seen,
+        )
     }
 
     @Test
@@ -84,9 +88,9 @@ class SystemHealthTest {
         assertTrue(SystemHealth(80.0, 98, 6000).temperatureCritical)
         assertFalse(SystemHealth(79.9, 98, 6000).temperatureCritical)
         assertFalse(SystemHealth(null, null, null).temperatureCritical)
-        assertTrue(SystemHealth(60.0, 49, 0).fanCritical)
-        assertFalse(SystemHealth(40.0, 0, 0).fanCritical)
-        assertFalse(SystemHealth(60.0, 49, null).fanCritical)
+        assertTrue(SystemHealth(60.0, 49, 0, fanStopped = true).fanCritical)
+        assertFalse(SystemHealth(60.0, 49, 0, fanStopped = false).fanCritical)
+        assertFalse(SystemHealth(60.0, 49, null, fanStopped = null).fanCritical)
     }
 
     @Test
@@ -97,8 +101,8 @@ class SystemHealthTest {
         runCurrent()
 
         // The scanner sends a reading every few seconds at most; the snapshot keeps only the newest.
-        fun reading(temp: Double, percent: Int, rpm: Int) {
-            fake.system(temp, percent, rpm)
+        fun reading(temp: Double, percent: Int, rpm: Int, stopped: Boolean = false) {
+            fake.system(temp, percent, rpm, stopped)
             runCurrent()
         }
         reading(81.0, 98, 6000)
@@ -107,12 +111,12 @@ class SystemHealthTest {
         runCurrent()
         advanceTimeBy(1_001)
         runCurrent()
-        reading(82.0, 98, 0)
+        reading(82.0, 98, 0, stopped = true)
         reading(70.0, 69, 4000)
         reading(80.5, 98, 6000)
 
         assertEquals(
-            listOf(SystemHealth(81.0, 98, 6000), SystemHealth(82.0, 98, 0), SystemHealth(80.5, 98, 6000)),
+            listOf(SystemHealth(81.0, 98, 6000, false), SystemHealth(82.0, 98, 0, true), SystemHealth(80.5, 98, 6000, false)),
             seen,
         )
     }

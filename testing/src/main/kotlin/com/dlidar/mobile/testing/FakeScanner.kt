@@ -261,11 +261,12 @@ class FakeScanner(var mtu: Int = 247) : ByteTransport {
     }
 
     /** A new Pi temperature and fan reading, as the system event sends it. */
-    fun system(cpuTempC: Double?, fanPercent: Int?, fanRpm: Int?) {
+    fun system(cpuTempC: Double?, fanPercent: Int?, fanRpm: Int?, fanStopped: Boolean? = null) {
         val system = buildJsonObject {
             put("cpu_temp_c", cpuTempC)
             put("fan_percent", fanPercent)
             put("fan_rpm", fanRpm)
+            put("fan_stopped", fanStopped)
         }
         lastSystem = system
         emitEvent("system", system)

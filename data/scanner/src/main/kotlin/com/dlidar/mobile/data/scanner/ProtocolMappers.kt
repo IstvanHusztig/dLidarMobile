@@ -63,7 +63,7 @@ internal object ProtocolMappers {
 
     fun status(dto: StateEventDto) = ScannerStatus(recordingState(dto.state), dto.chunks, dto.points, dto.lastOk, dto.location)
 
-    fun system(dto: SystemDto) = SystemHealth(dto.cpuTempC, dto.fanPercent, dto.fanRpm)
+    fun system(dto: SystemDto) = SystemHealth(dto.cpuTempC, dto.fanPercent, dto.fanRpm, dto.fanStopped)
 
     fun sensorStatus(dto: SensorDto) = SensorStatus(
         connected = dto.connected,
